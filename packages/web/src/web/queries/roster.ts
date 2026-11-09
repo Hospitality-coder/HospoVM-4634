@@ -1,0 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
+import { orpc } from "../lib/api";
+import { useAction } from "../lib/mutate";
+
+const keys = [orpc.roster.key(), orpc.dashboard.key()];
+export const useRosterWeek = (venueId: number, weekStart: string) => useQuery(orpc.roster.week.queryOptions({ input: { venueId, weekStart } }));
+export const useMyShifts = () => useQuery(orpc.roster.mine.queryOptions());
+export const useCreateShift = () => useAction(orpc.roster.create.mutationOptions(), keys, "Shift added");
+export const useUpdateShift = () => useAction(orpc.roster.update.mutationOptions(), keys, "Shift updated");
+export const useRemoveShift = () => useAction(orpc.roster.remove.mutationOptions(), keys, "Shift removed");
+export const usePublishWeek = () => useAction(orpc.roster.publish.mutationOptions(), keys, "Roster published");
+export const useCopyWeek = () => useAction(orpc.roster.copyPrevious.mutationOptions(), keys, "Copied last week");

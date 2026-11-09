@@ -1,0 +1,387 @@
+import { useEffect, useState } from "react";
+import { Link } from "wouter";
+import {
+  Archive, ArchiveRestore, ArrowDown, ArrowUp, Copy, FileText, GraduationCap, HelpCircle, Link2, Pencil, PenLine, PlayCircle, Plus, Route as RouteIcon, Trash2, Users, X,
+} from "lucide-react";
+import {
+  useJourneysAdmin, useBuilderCourses, useSaveJourney, useJourneyActive, useDuplicateJourney, useDeleteJourney, useSaveStep, useDeleteStep, useReorderSteps,
+} from "@/queries/onboarding";
+import { cn } from "@/lib/utils";
+import { Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Textarea, Toggle } from "@/components/ui/kit";
+
+type J = NonNullable<ReturnType<typeof useJourneysAdmin>["data"]>[number];
+type S = J["steps"][number];
+type StepType = "document" | "video" | "course" | "quiz" | "acknowledge";
+type Q = { q: string; options: string[]; answer: number };
+
+const TYPES: Record<StepType, { icon: typeof FileText; label: string; hint: string }> = {
+  document: { icon: FileText, label: "Document", hint: "Something to read — policies, menus, house rules." },
+  video: { icon: PlayCircle, label: "Video", hint: "YouTube, Vimeo, Loom or a direct .mp4 link." },
+  course: { icon: GraduationCap, label: "Course", hint: "Links to a Training course. Completes when the course is passed." },
+  quiz: { icon: HelpCircle, label: "Quiz", hint: "Multiple choice. Staff must reach the pass mark." },
+  acknowledge: { icon: PenLine, label: "Acknowledge & sign", hint: "Staff tick to agree and type their full name as a signature." },
+};
+const COLORS = ["#D7261E", "#B8924A", "#2F6B57", "#160F3F", "#8C5A3C", "#5E6B7A"];
+
+export default function AdminOnboarding() {
+  const q = useJourneysAdmin();
+  const [sel, setSel] = useState<number | null>(null);
+  const [editJ, setEditJ] = useState<J | "new" | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+
+  const list = (q.data ?? []).filter((j) => showArchived || j.active);
+  useEffect(() => {
+    if (q.data && (sel === null || !q.data.find((j) => j.id === sel))) setSel(list[0]?.id ?? null);
+  }, [q.data, sel, list]);
+  const current = q.data?.find((j) => j.id === sel) ?? null;
+  const awaiting = (q.data ?? []).reduce((n, j) => n + j.awaiting, 0);
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow="Admin · Onboarding"
+        title="Journey Builder"
+        subtitle="Build the step-by-step path new starters follow before the rest of the app unlocks. Pick a journey when you create a staff account."
+        actions={
+          <>
+            {awaiting > 0 && (
+              <Link href="/onboarding/review" className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-gold/40 bg-gold-soft px-3.5 text-[13px] font-medium text-[#7a5d24]">
+                <Users className="size-4" /> {awaiting} awaiting approval
+              </Link>
+            )}
+            <Button icon={<Plus className="size-4" />} onClick={() => setEditJ("new")}>New journey</Button>
+          </>
+        }
+      />
+      {q.isLoading && <Loading />}
+      {q.error && <ErrorNote error={q.error} />}
+      {q.data && (
+        <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
+          <div className="space-y-2.5">
+            {list.map((j, i) => (
+              <Reveal key={j.id} i={i}>
+                <button
+                  onClick={() => setSel(j.id)}
+                  className={cn("w-full rounded-[14px] border bg-card p-3.5 text-left transition", sel === j.id ? "border-ink shadow-[0_6px_20px_-10px_rgba(21,17,14,.35)]" : "border-line hover:border-ink/30", !j.active && "opacity-60")}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full text-white" style={{ background: j.color }}><RouteIcon className="size-4" /></span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[14px] font-semibold">{j.name}</div>
+                      <div className="text-[11.5px] text-mute">{j.steps.length} steps · {j.people} assigned</div>
+                    </div>
+                    {!j.active && <Pill tone="mute">Archived</Pill>}
+                    {j.awaiting > 0 && <Pill tone="gold">{j.awaiting}</Pill>}
+                  </div>
+                </button>
+              </Reveal>
+            ))}
+            {list.length === 0 && <Card><Empty icon={<RouteIcon className="size-5" />} title="No journeys yet" body="Create one for each role — FOH, kitchen, bar." /></Card>}
+            <label className="flex items-center gap-2 px-1 pt-1 text-[12.5px] text-mute">
+              <input type="checkbox" aria-label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="accent-[var(--cinnabar)]" /> Show archived
+            </label>
+          </div>
+          {current ? <JourneyDetail j={current} onEdit={() => setEditJ(current)} /> : <Card><Empty title="Select a journey" /></Card>}
+        </div>
+      )}
+      {editJ && <JourneyModal j={editJ === "new" ? null : editJ} onClose={() => setEditJ(null)} onCreated={setSel} />}
+    </div>
+  );
+}
+
+function JourneyDetail({ j, onEdit }: { j: J; onEdit: () => void }) {
+  const active = useJourneyActive();
+  const dup = useDuplicateJourney();
+  const del = useDeleteJourney();
+  const reorder = useReorderSteps();
+  const delStep = useDeleteStep();
+  const [step, setStep] = useState<S | "new" | null>(null);
+  const [order, setOrder] = useState<S[]>(j.steps);
+  useEffect(() => setOrder(j.steps), [j.steps]);
+
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...order];
+    const t = i + d;
+    if (t < 0 || t >= next.length) return;
+    [next[i], next[t]] = [next[t], next[i]];
+    setOrder(next);
+    reorder.mutate({ ids: next.map((s) => s.id) });
+  };
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <Card>
+        <div className="flex flex-wrap items-start gap-3 p-4 md:p-5">
+          <span className="grid size-12 shrink-0 place-items-center rounded-full text-white" style={{ background: j.color }}><RouteIcon className="size-5" /></span>
+          <div className="min-w-0 flex-1">
+            <div className="eyebrow mb-1">Journey</div>
+            <h2 className="font-display text-[26px] leading-tight font-semibold">{j.name}</h2>
+            {j.description && <p className="mt-1 text-[13px] text-mute">{j.description}</p>}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={onEdit}>Edit</Button>
+            <Button size="sm" variant="secondary" icon={<Copy className="size-3.5" />} loading={dup.isPending} onClick={() => dup.mutate({ id: j.id })}>Duplicate</Button>
+            <Button size="sm" variant="secondary" icon={j.active ? <Archive className="size-3.5" /> : <ArchiveRestore className="size-3.5" />} loading={active.isPending} onClick={() => active.mutate({ id: j.id, active: !j.active })}>
+              {j.active ? "Archive" : "Restore"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Trash2 className="size-3.5" />}
+              loading={del.isPending}
+              onClick={() => confirm(`Delete "${j.name}"? This can't be undone.`) && del.mutate({ id: j.id })}
+            >
+              Delete
+            </Button>
+          </div>
+        </div>
+        {/* path preview */}
+        {order.length > 0 && (
+          <div className="flex items-center gap-0 overflow-x-auto border-t border-line/70 px-5 py-4">
+            {order.map((s, i) => {
+              const Icon = TYPES[s.type as StepType]?.icon ?? FileText;
+              return (
+                <div key={s.id} className="flex items-center">
+                  <div className="flex w-16 flex-col items-center gap-1 text-center">
+                    <span className="grid size-9 place-items-center rounded-full border-2 bg-card" style={{ borderColor: j.color, color: j.color }}><Icon className="size-4" /></span>
+                    <span className="line-clamp-2 text-[10px] leading-tight text-mute">{s.title}</span>
+                  </div>
+                  {i < order.length - 1 && <span className="mb-5 h-0.5 w-6 shrink-0 rounded-full bg-line" />}
+                </div>
+              );
+            })}
+            <div className="flex w-16 flex-col items-center gap-1 text-center">
+              <span className="grid size-9 place-items-center rounded-full bg-jade text-white"><Users className="size-4" /></span>
+              <span className="text-[10px] leading-tight text-mute">Manager approval</span>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <CardHeader eyebrow={`${order.length} steps`} title="Steps" action={<Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setStep("new")}>Add step</Button>} />
+        {order.length === 0 ? (
+          <Empty icon={<Plus className="size-5" />} title="No steps yet" body="Add documents, videos, courses, quizzes and sign-offs." />
+        ) : (
+          <div className="divide-y divide-line/60 border-t border-line/60">
+            {order.map((s, i) => {
+              const t = TYPES[s.type as StepType] ?? TYPES.document;
+              const Icon = t.icon;
+              return (
+                <div key={s.id} className="flex items-center gap-3 px-4 py-3 md:px-5">
+                  <span className="tnum w-5 text-center text-[12px] text-mute">{i + 1}</span>
+                  <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-paper-2 text-ink"><Icon className="size-4" /></span>
+                  <button className="min-w-0 flex-1 text-left" onClick={() => setStep(s)}>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[13.5px] font-medium">{s.title}</span>
+                      <Pill tone="mute">{t.label}</Pill>
+                      {!s.required && <Pill tone="amber">Optional</Pill>}
+                      {s.links.length > 0 && <Pill tone="gold"><Link2 className="mr-0.5 inline size-3" />{s.links.length}</Pill>}
+                    </div>
+                    <div className="truncate text-[11.5px] text-mute">{s.body || t.hint}</div>
+                  </button>
+                  <div className="flex items-center gap-0.5">
+                    <IconBtn label="Move up" disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)}><ArrowUp className="size-3.5" /></IconBtn>
+                    <IconBtn label="Move down" disabled={i === order.length - 1 || reorder.isPending} onClick={() => move(i, 1)}><ArrowDown className="size-3.5" /></IconBtn>
+                    <IconBtn label="Edit" onClick={() => setStep(s)}><Pencil className="size-3.5" /></IconBtn>
+                    <IconBtn label="Delete" disabled={delStep.isPending} onClick={() => confirm(`Remove "${s.title}"?`) && delStep.mutate({ id: s.id })}><Trash2 className="size-3.5" /></IconBtn>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+      {step && <StepModal journeyId={j.id} s={step === "new" ? null : step} onClose={() => setStep(null)} />}
+    </div>
+  );
+}
+
+function IconBtn({ children, label, ...rest }: { children: React.ReactNode; label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button aria-label={label} title={label} className="grid size-8 place-items-center rounded-[8px] text-mute transition hover:bg-paper-2 hover:text-ink disabled:opacity-30" {...rest}>
+      {children}
+    </button>
+  );
+}
+
+function JourneyModal({ j, onClose, onCreated }: { j: J | null; onClose: () => void; onCreated: (id: number) => void }) {
+  const save = useSaveJourney();
+  const [name, setName] = useState(j?.name ?? "");
+  const [description, setDescription] = useState(j?.description ?? "");
+  const [color, setColor] = useState(j?.color ?? COLORS[0]);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      eyebrow={j ? "Edit journey" : "New journey"}
+      title={j ? j.name : "Create a journey"}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button
+            loading={save.isPending}
+            disabled={!name.trim()}
+            onClick={() => save.mutate({ id: j?.id, name: name.trim(), description: description.trim() || null, color }, { onSuccess: (r) => { onCreated(r.id); onClose(); } })}
+          >
+            Save journey
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Front of House — Week 1" /></Field>
+        <Field label="Description"><Textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Who it's for and what they'll learn" /></Field>
+        <Field label="Colour">
+          <div className="flex gap-2">
+            {COLORS.map((c) => (
+              <button key={c} aria-label={c} onClick={() => setColor(c)} className={cn("size-8 rounded-full ring-offset-2 transition", color === c && "ring-2 ring-ink")} style={{ background: c }} />
+            ))}
+          </div>
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; onClose: () => void }) {
+  const save = useSaveStep();
+  const courses = useBuilderCourses();
+  const [type, setType] = useState<StepType>((s?.type as StepType) ?? "document");
+  const [title, setTitle] = useState(s?.title ?? "");
+  const [body, setBody] = useState(s?.body ?? "");
+  const [links, setLinks] = useState<{ label: string; url: string }[]>(s?.links ?? []);
+  const [videoUrl, setVideoUrl] = useState(s?.videoUrl ?? "");
+  const [courseId, setCourseId] = useState<number | null>(s?.courseId ?? null);
+  const [quiz, setQuiz] = useState<Q[]>((s?.quiz as Q[] | null) ?? []);
+  const [passMark, setPassMark] = useState(s?.passMark ?? 80);
+  const [required, setRequired] = useState(s?.required ?? true);
+
+  const cleanLinks = links.filter((l) => l.label.trim() && l.url.trim());
+  const quizOk = type !== "quiz" || (quiz.length > 0 && quiz.every((x) => x.q.trim() && x.options.filter((o) => o.trim()).length >= 2 && x.options[x.answer]?.trim()));
+  const valid = title.trim() && (type !== "video" || videoUrl.trim()) && (type !== "course" || courseId) && quizOk;
+
+  const submit = () =>
+    save.mutate(
+      {
+        id: s?.id,
+        journeyId,
+        type,
+        title: title.trim(),
+        body,
+        links: cleanLinks,
+        videoUrl: type === "video" ? videoUrl.trim() : null,
+        courseId: type === "course" ? courseId : null,
+        quiz: type === "quiz" ? quiz.map((x) => ({ ...x, options: x.options.map((o) => o.trim()) })) : null,
+        passMark,
+        required,
+      },
+      { onSuccess: onClose },
+    );
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      eyebrow={s ? "Edit step" : "New step"}
+      title={s ? s.title : "Add a step"}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button loading={save.isPending} disabled={!valid} onClick={submit}>Save step</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {(Object.keys(TYPES) as StepType[]).map((k) => {
+            const T = TYPES[k];
+            return (
+              <button
+                key={k}
+                onClick={() => setType(k)}
+                className={cn("flex flex-col items-center gap-1.5 rounded-[12px] border p-3 text-[12px] font-medium transition", type === k ? "border-ink bg-ink text-white" : "border-line bg-card hover:border-ink/30")}
+              >
+                <T.icon className="size-4" /> {T.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[12px] text-mute">{TYPES[type].hint}</p>
+        <Field label="Title"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Welcome to Oriental Teahouse" /></Field>
+        <Field label={type === "acknowledge" ? "Statement they agree to" : "Content"} hint="Plain text. Blank lines start a new paragraph.">
+          <Textarea rows={type === "document" || type === "acknowledge" ? 7 : 3} value={body} onChange={(e) => setBody(e.target.value)} />
+        </Field>
+        {type === "video" && <Field label="Video URL"><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://youtube.com/watch?v=…" /></Field>}
+        {type === "course" && (
+          <Field label="Training course">
+            {courses.isLoading ? <Loading /> : (
+              <Select value={courseId ?? ""} onChange={(e) => setCourseId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">Choose a course…</option>
+                {(courses.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
+        {type === "quiz" && <QuizEditor quiz={quiz} onChange={setQuiz} passMark={passMark} setPassMark={setPassMark} />}
+
+        <div>
+          <div className="mb-2 flex items-center gap-3"><span className="eyebrow">Extra links</span><span className="gold-rule" /></div>
+          <div className="space-y-2">
+            {links.map((l, i) => (
+              <div key={i} className="flex gap-2">
+                <Input value={l.label} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Label" className="w-1/3" />
+                <Input value={l.url} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://drive.google.com/…" />
+                <IconBtn label="Remove link" onClick={() => setLinks(links.filter((_, j) => j !== i))}><X className="size-3.5" /></IconBtn>
+              </div>
+            ))}
+            <Button size="sm" variant="secondary" icon={<Link2 className="size-3.5" />} onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</Button>
+          </div>
+        </div>
+        <div className="flex items-center justify-between rounded-[12px] border border-line px-3 py-2.5">
+          <div>
+            <div className="text-[13px] font-medium">Required</div>
+            <div className="text-[11.5px] text-mute">Optional steps don't block submission for approval.</div>
+          </div>
+          <Toggle checked={required} onChange={setRequired} />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function QuizEditor({ quiz, onChange, passMark, setPassMark }: { quiz: Q[]; onChange: (q: Q[]) => void; passMark: number; setPassMark: (n: number) => void }) {
+  const upd = (i: number, patch: Partial<Q>) => onChange(quiz.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <div className="space-y-3 rounded-[12px] border border-line bg-paper-2/40 p-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="eyebrow">Questions</span>
+        <div className="flex items-center gap-2 text-[12px] text-mute">
+          Pass mark
+          <Input aria-label="Pass mark" type="number" min={0} max={100} value={passMark} onChange={(e) => setPassMark(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} className="h-8 w-20" />%
+        </div>
+      </div>
+      {quiz.map((x, i) => (
+        <div key={i} className="space-y-2 rounded-[10px] border border-line bg-card p-3">
+          <div className="flex gap-2">
+            <Input value={x.q} onChange={(e) => upd(i, { q: e.target.value })} placeholder={`Question ${i + 1}`} />
+            <IconBtn label="Remove question" onClick={() => onChange(quiz.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></IconBtn>
+          </div>
+          {x.options.map((o, oi) => (
+            <div key={oi} className="flex items-center gap-2 pl-1">
+              <input type="radio" checked={x.answer === oi} onChange={() => upd(i, { answer: oi })} className="accent-[var(--jade)]" aria-label="Correct answer" />
+              <Input value={o} onChange={(e) => upd(i, { options: x.options.map((y, k) => (k === oi ? e.target.value : y)) })} placeholder={`Option ${oi + 1}`} className="h-9" />
+              {x.options.length > 2 && (
+                <IconBtn label="Remove option" onClick={() => upd(i, { options: x.options.filter((_, k) => k !== oi), answer: x.answer === oi ? 0 : x.answer > oi ? x.answer - 1 : x.answer })}><X className="size-3.5" /></IconBtn>
+              )}
+            </div>
+          ))}
+          <button className="pl-7 text-[12px] font-medium text-cinnabar" onClick={() => upd(i, { options: [...x.options, ""] })}>+ Add option</button>
+        </div>
+      ))}
+      <Button size="sm" variant="secondary" icon={<Plus className="size-3.5" />} onClick={() => onChange([...quiz, { q: "", options: ["", ""], answer: 0 }])}>Add question</Button>
+      <p className="text-[11.5px] text-mute">Select the radio button beside the correct answer.</p>
+    </div>
+  );
+}

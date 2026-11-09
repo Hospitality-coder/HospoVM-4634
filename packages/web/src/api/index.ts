@@ -1,0 +1,54 @@
+import type { RouterClient } from "@orpc/server";
+import { createApp } from "./__core/app";
+import { auth } from "./auth";
+import { ping } from "./routes/ping";
+import { me } from "./routes/me";
+import { billing } from "./routes/billing";
+import { adminUsers } from "./routes/admin-users";
+import { adminSettings } from "./routes/admin-settings";
+import { roster } from "./routes/roster";
+import { staff } from "./routes/staff";
+import { inventory } from "./routes/inventory";
+import { training } from "./routes/training";
+import { onboarding } from "./routes/onboarding";
+import { onboardingAdmin } from "./routes/onboarding-admin";
+import { dashboard } from "./routes/dashboard";
+import { sales } from "./routes/sales";
+import { announcements } from "./routes/announcements";
+import { sops } from "./routes/sops";
+import { chat } from "./routes/chat";
+import { checklists } from "./routes/checklists";
+import { events } from "./routes/events";
+
+// API features are oRPC procedures, one file per feature in ./routes/.
+export const router = {
+  ping,
+  me,
+  billing,
+  adminUsers,
+  adminSettings,
+  roster,
+  staff,
+  inventory,
+  training,
+  onboarding,
+  onboardingAdmin,
+  dashboard,
+  sales,
+  announcements,
+  sops,
+  chat,
+  checklists,
+  events,
+};
+
+export type AppRouter = typeof router;
+/** Typed client for the router — used by the web and mobile api clients. */
+export type AppRouterClient = RouterClient<AppRouter>;
+
+const app = createApp(router);
+// No public sign-up: admin creates accounts server-side.
+app.post("/api/auth/sign-up/*", (c) => c.json({ message: "Sign-up is disabled." }, 403));
+app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+
+export default app;
