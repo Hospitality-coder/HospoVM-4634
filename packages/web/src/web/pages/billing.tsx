@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, CreditCard, KeyRound, RefreshCw, ExternalLink, LogOut, ShieldCheck } from "lucide-react";
+import { Check, CreditCard, KeyRound, RefreshCw, ExternalLink, LogOut, ShieldCheck, UserCog } from "lucide-react";
 import { useBillingStatus, useCheckout, usePortal, useRedeemCode, useRefreshBilling } from "@/queries/billing";
 import { useMe } from "@/lib/me";
 import { signOut } from "@/lib/auth";
@@ -22,6 +22,8 @@ function PlanCard() {
   const refresh = useRefreshBilling();
   const s = status.data;
   const returnUrl = `${window.location.origin}/billing`;
+  const amount = s?.plan?.amount ?? 0;
+  const free = s?.mode === "free" || amount === 0;
 
   return (
     <Card className="ink-panel overflow-hidden border-0 p-7">
@@ -30,8 +32,8 @@ function PlanCard() {
         <span className="h-px w-10 bg-gold" />
       </div>
       <div className="mt-4 flex items-end gap-2">
-        <span className="font-display text-[64px] leading-none font-semibold text-white">$149</span>
-        <span className="pb-2 text-[13px] text-[#c9bcaa]">AUD / month · flat for the group</span>
+        <span className="font-display text-[64px] leading-none font-semibold text-white">${amount}</span>
+        <span className="pb-2 text-[13px] text-[#c9bcaa]">{free ? "AUD · free for the whole group" : "AUD / month · flat for the group"}</span>
       </div>
       <ul className="mt-6 space-y-2.5">
         {FEATURES.map((f) => (
@@ -46,9 +48,9 @@ function PlanCard() {
         <div className="mt-7 space-y-3">
           <div className="flex items-center gap-2 rounded-[10px] bg-white/[0.06] px-3 py-2.5 text-[13px] text-white">
             <ShieldCheck className="size-4 text-[#7fc4a6]" />
-            {s.mode === "code" ? `Founders access — free, permanent${s.grantedAt ? ` · since ${shortDate(s.grantedAt)}` : ""}` : "Subscription active"}
+            {s.mode === "free" ? "Included — no subscription needed" : s.mode === "code" ? `Founders access — free, permanent${s.grantedAt ? ` · since ${shortDate(s.grantedAt)}` : ""}` : "Subscription active"}
           </div>
-          {s.mode !== "code" && (
+          {s.mode === "subscription" && (
             <Button variant="secondary" loading={portal.isPending} icon={<ExternalLink className="size-4" />} onClick={() => portal.mutate({ returnUrl }, { onSuccess: (r) => r.url && (window.location.href = r.url) })}>
               Manage billing
             </Button>
@@ -62,12 +64,41 @@ function PlanCard() {
             icon={<CreditCard className="size-4" />}
             onClick={() => checkout.mutate({ returnUrl }, { onSuccess: (r) => r.url && (window.location.href = r.url) })}
           >
-            Subscribe — $149/mo
+            Subscribe — ${amount}/mo
           </Button>
           <Button size="lg" variant="ghost" className="text-[#e8dfd2] hover:bg-white/5" loading={refresh.isPending} icon={<RefreshCw className="size-4" />} onClick={() => refresh.mutate({})}>
             I've paid — refresh
           </Button>
         </div>
+      )}
+    </Card>
+  );
+}
+
+function SeatsCard() {
+  const status = useBillingStatus();
+  const seats = status.data?.seats;
+  return (
+    <Card className="p-6">
+      <div className="flex items-center gap-2">
+        <UserCog className="size-4 text-gold" />
+        <span className="eyebrow">Admin seats</span>
+      </div>
+      {status.isLoading || !seats ? (
+        <Loading className="py-6" />
+      ) : (
+        <>
+          <p className="mt-2 text-[13px] text-mute">
+            Managers and staff are always unlimited. {seats.included} administrator {seats.included === 1 ? "is" : "are"} included; extra admins are billed per seat.
+          </p>
+          <dl className="mt-4 divide-y divide-line text-[13px]">
+            <div className="flex justify-between py-2.5"><dt className="text-mute">Administrators</dt><dd className="font-medium">{seats.admins}</dd></div>
+            <div className="flex justify-between py-2.5"><dt className="text-mute">Included</dt><dd className="font-medium">{seats.included}</dd></div>
+            <div className="flex justify-between py-2.5"><dt className="text-mute">Price per extra admin</dt><dd className="font-medium">${seats.extraPrice}/mo each</dd></div>
+            <div className="flex justify-between py-2.5"><dt className="text-mute">Additional seats in use</dt><dd className="font-medium">{seats.extra}</dd></div>
+            <div className="flex justify-between pt-3"><dt className="font-semibold">Monthly total</dt><dd className="font-display text-[22px] font-semibold">${seats.monthlyTotal} {seats.currency}</dd></div>
+          </dl>
+        </>
       )}
     </Card>
   );
@@ -105,10 +136,15 @@ export default function Billing() {
   const status = useBillingStatus();
   return (
     <div>
-      <PageHeader eyebrow="Admin" title="Billing" subtitle="One subscription covers every venue and every team member." actions={status.data && <Pill tone={status.data.active ? "jade" : "red"}>{status.data.active ? "Active" : "Inactive"}</Pill>} />
+      <PageHeader eyebrow="Admin" title="Billing" subtitle="Every venue, manager and staff member is included. Only additional admin seats are billed." actions={status.data && <Pill tone={status.data.active ? "jade" : "red"}>{status.data.active ? (status.data.mode === "free" ? "Free plan" : "Active") : "Inactive"}</Pill>} />
       <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
         <Reveal i={0}><PlanCard /></Reveal>
-        <Reveal i={1}>{status.data?.mode !== "code" && <RedeemCard />}</Reveal>
+        <Reveal i={1}>
+          <div className="space-y-5">
+            <SeatsCard />
+            {status.data && status.data.mode !== "code" && status.data.mode !== "free" && <RedeemCard />}
+          </div>
+        </Reveal>
       </div>
     </div>
   );

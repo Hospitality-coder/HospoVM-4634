@@ -68,7 +68,7 @@ export default function AdminUsers() {
                     {!u.active && <Pill tone="red">Deactivated</Pill>}
                     {u.mustChangePassword && <Pill tone="amber">Temp password</Pill>}
                   </div>
-                  <div className="truncate text-[12px] text-mute">{u.email} · {u.position}</div>
+                  <div className="truncate text-[12px] text-mute">{u.position}{u.email ? ` · ${u.email}` : ""}</div>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {u.venueIds.map((v) => {
@@ -139,14 +139,14 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
   };
   const pending = create.isPending || update.isPending;
   const submit = () => {
-    if (u) update.mutate({ id: u.id, ...payload }, { onSuccess: onClose });
+    if (u) update.mutate({ id: u.id, ...payload, email: f.email.trim() }, { onSuccess: onClose });
     else
       create.mutate(
-        { ...payload, email: f.email, password: f.password },
+        { ...payload, email: f.email.trim(), password: f.password },
         {
-          onSuccess: () => {
-            navigator.clipboard?.writeText(`${f.email} / ${f.password}`).catch(() => {});
-            toast("Login copied to clipboard");
+          onSuccess: (r) => {
+            navigator.clipboard?.writeText(`Name: ${r.login}\nPassword: ${f.password}`).catch(() => {});
+            toast("Login copied — they sign in with their full name");
             onClose();
           },
         },
@@ -164,15 +164,19 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={pending} disabled={!f.name || (!u && (!f.email || f.password.length < 8)) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
+          <Button loading={pending} disabled={f.name.trim().length < 3 || (!u && f.password.length < 8) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
             {u ? "Save changes" : "Create account"}
           </Button>
         </>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Full name"><Input value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
-        <Field label="Email">{u ? <Input value={f.email} disabled /> : <Input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} placeholder="name@orientalteahouse.com.au" />}</Field>
+        <Field label="Full legal name" hint="This is their sign-in name. Must be unique — add a middle name if two people share one.">
+          <Input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Grace Mei Liu" autoCapitalize="words" />
+        </Field>
+        <Field label="Email (optional)" hint="Not used to sign in. Leave blank if they don't have one.">
+          <Input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
+        </Field>
         {!u && (
           <Field label="Temporary password" hint="They'll be asked to change it on first login." className="sm:col-span-2">
             <div className="flex gap-2">

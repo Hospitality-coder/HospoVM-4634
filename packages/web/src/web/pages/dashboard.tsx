@@ -5,6 +5,7 @@ import { useDashboard } from "@/queries/dashboard";
 import { useMe } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
 import { addDays, aud, dayLabel, todayISO, daysUntil, greeting, pct, shortDate, timeAgo } from "@/lib/format";
+import { NotificationsNudge } from "@/components/notifications";
 import { Avatar, Card, CardHeader, Empty, ErrorNote, Loading, PageHeader, Pill, Progress, Reveal, Stat } from "@/components/ui/kit";
 
 const VENUE_COLORS: Record<string, string> = { "south-yarra": "#D7261E", cbd: "#B8924A", davids: "#160F3F" };
@@ -29,6 +30,7 @@ export default function Dashboard() {
         title={`${greeting()}, ${first}`}
         subtitle={q.data ? dayLabel(q.data.today, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : " "}
       />
+      <NotificationsNudge />
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
       {q.data && <Body d={q.data} />}

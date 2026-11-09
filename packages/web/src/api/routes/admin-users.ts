@@ -1,14 +1,41 @@
 import { z } from "zod";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import {
-  user, session, profiles, userVenues, permissions, onboardingAssignments, onboardingProgress, onboardingJourneys,
+  user, account, session, profiles, userVenues, permissions, onboardingAssignments, onboardingProgress, onboardingJourneys,
 } from "../database/schema";
 import { auth } from "../auth";
 import { needAdmin, computePerms, can } from "../lib/permissions";
 import { MODULE_KEYS, type Role } from "../../shared/modules";
+import { INTERNAL_EMAIL_DOMAIN, isValidLoginName, normalizeLoginName, publicEmail, tidyName } from "../../shared/identity";
+
+const optionalEmail = z.union([z.literal(""), z.string().email()]).nullish();
+
+/** Validates a full legal name as a login and makes sure nobody else already uses it. */
+async function assertLoginName(name: string, exceptId?: string) {
+  const login = normalizeLoginName(name);
+  if (!isValidLoginName(login)) {
+    throw new ORPCError("BAD_REQUEST", { message: "Use the full legal name — letters, spaces, hyphens and apostrophes only (3–80 characters)." });
+  }
+  const [taken] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(exceptId ? and(eq(user.username, login), ne(user.id, exceptId)) : eq(user.username, login));
+  if (taken) {
+    throw new ORPCError("CONFLICT", { message: `Someone already signs in as "${tidyName(name)}". Add a middle name or initial to tell them apart.` });
+  }
+  return login;
+}
+
+async function assertEmailFree(email: string, exceptId?: string) {
+  const [taken] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(exceptId ? and(eq(user.email, email), ne(user.id, exceptId)) : eq(user.email, email));
+  if (taken) throw new ORPCError("CONFLICT", { message: "That email is already on another account." });
+}
 
 const levelZ = z.enum(["none", "view", "edit"]);
 const roleZ = z.enum(["admin", "manager", "staff"]);
@@ -60,7 +87,7 @@ export const adminUsers = {
     return rows.map(({ user: u, profiles: p }) => {
       const a = ob.find((o) => o.userId === u.id);
       return {
-        id: u.id, name: u.name, email: u.email, ...p,
+        id: u.id, name: u.name, email: publicEmail(u.email), ...p,
         venueIds: uv.filter((v) => v.userId === u.id).map((v) => v.venueId),
         onboarding: a ? { ...a, journeyName: journeys.find((j) => j.id === a.journeyId)?.name } : null,
       };
@@ -76,7 +103,7 @@ export const adminUsers = {
     const [ob] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, input.id));
     const effective = await computePerms(input.id, row.profiles.role as Role, false);
     return {
-      id: row.user.id, name: row.user.name, email: row.user.email, ...row.profiles,
+      id: row.user.id, name: row.user.name, email: publicEmail(row.user.email), ...row.profiles,
       venueIds: venuesRows.map((v) => v.venueId),
       overrides: Object.fromEntries(overrides.map((o) => [o.module, o.level])),
       effective,
@@ -86,31 +113,47 @@ export const adminUsers = {
   }),
 
   create: member
-    .input(z.object({ email: z.string().email(), password: z.string().min(8), ...profileFields }))
+    .input(z.object({ email: optionalEmail, password: z.string().min(8), ...profileFields }))
     .handler(async ({ context, input }) => {
       needAdmin(context.me);
-      const email = input.email.toLowerCase();
-      const [exists] = await db.select().from(user).where(eq(user.email, email));
-      if (exists) throw new ORPCError("CONFLICT", { message: "An account with this email already exists." });
-      const res = await auth.api.signUpEmail({ body: { email, password: input.password, name: input.name } });
-      const id = res.user.id;
-      await db.delete(session).where(eq(session.userId, id));
-      await db.insert(profiles).values({
-        userId: id, role: input.role, position: input.position, department: input.department,
-        phone: input.phone ?? null, hourlyRate: input.hourlyRate ?? 30, employmentType: input.employmentType ?? "Casual",
-        startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,
-        avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: true,
-      });
-      await setVenues(id, input.venueIds);
-      if (input.role === "staff") await setJourney(id, input.journeyId ?? null);
-      return { id };
+      const name = tidyName(input.name);
+      const login = await assertLoginName(name);
+      const id = crypto.randomUUID();
+      const email = input.email ? input.email.trim().toLowerCase() : `${id}@${INTERNAL_EMAIL_DOMAIN}`;
+      if (input.email) await assertEmailFree(email);
+      const ctx = await auth.$context;
+      const hash = await ctx.password.hash(input.password);
+      await db.insert(user).values({ id, name, email, emailVerified: true, username: login, displayUsername: name });
+      await db.insert(account).values({ id: crypto.randomUUID(), accountId: id, providerId: "credential", userId: id, password: hash });
+      try {
+        await db.insert(profiles).values({
+          userId: id, role: input.role, position: input.position, department: input.department,
+          phone: input.phone ?? null, hourlyRate: input.hourlyRate ?? 30, employmentType: input.employmentType ?? "Casual",
+          startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,
+          avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: true,
+        });
+        await setVenues(id, input.venueIds);
+        if (input.role === "staff") await setJourney(id, input.journeyId ?? null);
+      } catch (e) {
+        await db.delete(user).where(eq(user.id, id)); // don't leave a half-made account behind
+        throw e;
+      }
+      return { id, login: name };
     }),
 
   update: member
-    .input(z.object({ id: z.string(), ...profileFields }))
+    .input(z.object({ id: z.string(), email: optionalEmail, ...profileFields }))
     .handler(async ({ context, input }) => {
       needAdmin(context.me);
-      await db.update(user).set({ name: input.name }).where(eq(user.id, input.id));
+      const name = tidyName(input.name);
+      const login = await assertLoginName(name, input.id);
+      const patch: Partial<typeof user.$inferInsert> = { name, username: login, displayUsername: name };
+      if (input.email !== undefined) {
+        const email = input.email ? input.email.trim().toLowerCase() : `${input.id}@${INTERNAL_EMAIL_DOMAIN}`;
+        if (input.email) await assertEmailFree(email, input.id);
+        patch.email = email;
+      }
+      await db.update(user).set(patch).where(eq(user.id, input.id));
       await db
         .update(profiles)
         .set({

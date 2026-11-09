@@ -2,8 +2,28 @@ import { z } from "zod";
 import { desc, eq, and, inArray } from "drizzle-orm";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { announcements as ann, announcementReads, user, userVenues, profiles } from "../database/schema";
-import { need, can } from "../lib/permissions";
+import { announcements as ann, announcementReads, user, userVenues, profiles, venues, onboardingAssignments } from "../database/schema";
+import { need, can, computePerms } from "../lib/permissions";
+import { sendPush } from "../lib/push";
+import type { Role } from "../../shared/modules";
+
+/** Active people who can see an announcement for this venue (null = whole group). */
+async function audienceFor(venueId: number | null, excludeId: string) {
+  const people = await db.select().from(profiles).where(eq(profiles.active, true));
+  const uv = await db.select().from(userVenues);
+  const ob = await db.select().from(onboardingAssignments);
+  const out: string[] = [];
+  for (const p of people) {
+    if (p.userId === excludeId) continue;
+    const atVenue = p.role === "admin" || !venueId || uv.some((u) => u.userId === p.userId && u.venueId === venueId);
+    if (!atVenue) continue;
+    const a = ob.find((o) => o.userId === p.userId);
+    const locked = p.role === "staff" && !!a && a.status !== "approved";
+    const perms = await computePerms(p.userId, p.role as Role, locked);
+    if (perms.announcements !== "none") out.push(p.userId);
+  }
+  return out;
+}
 
 export const announcements = {
   list: member.handler(async ({ context }) => {
@@ -67,9 +87,21 @@ export const announcements = {
       const data = { ...rest, venueId: rest.venueId ?? null };
       if (data.venueId && !context.me.venueIds.includes(data.venueId)) data.venueId = null;
       if (context.me.role !== "admin" && !data.venueId) data.venueId = context.me.venueIds[0] ?? null;
-      if (id) await db.update(ann).set(data).where(eq(ann.id, id));
-      else await db.insert(ann).values({ ...data, authorId: context.me.id });
-      return { ok: true };
+      if (id) {
+        await db.update(ann).set(data).where(eq(ann.id, id));
+        return { ok: true, notified: null };
+      }
+      const [row] = await db.insert(ann).values({ ...data, authorId: context.me.id }).returning();
+      // Every new announcement goes out as a phone notification to its audience.
+      const people = await audienceFor(row.venueId, context.me.id);
+      const [v] = row.venueId ? await db.select({ name: venues.shortName }).from(venues).where(eq(venues.id, row.venueId)) : [];
+      const res = await sendPush(people, {
+        title: `${row.pinned ? "Pinned · " : ""}${row.title}`,
+        body: `${v ? `${v.name} · ` : ""}${row.body}`,
+        url: `/announcements#a${row.id}`,
+        tag: `announcement-${row.id}`,
+      });
+      return { ok: true, notified: { people: people.length, devices: res.sent } };
     }),
 
   remove: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {

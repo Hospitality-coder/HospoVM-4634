@@ -7,6 +7,7 @@ import { useMe } from "@/lib/me";
 import { useMediaQuery } from "@/hooks/use-media";
 import { shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { NotificationsNudge } from "@/components/notifications";
 import { Button, Card, Empty, ErrorNote, Input, Loading, Modal, PageHeader, Pill, Progress, Reveal } from "@/components/ui/kit";
 import { LinkList, Prose, VideoEmbed } from "@/components/media";
 
@@ -73,6 +74,7 @@ function Journey({ j }: { j: J }) {
         }
       />
       <StatusBanner j={j} />
+      <NotificationsNudge />
       <div className="grid gap-6 lg:grid-cols-[minmax(320px,440px)_1fr]">
         <Reveal>
           <Card className="paper-texture overflow-hidden p-4 sm:p-6">

@@ -7,6 +7,7 @@ import { profiles, venues } from "../database/schema";
 import { auth } from "../auth";
 import { workspaceAccess, getWorkspace } from "../lib/billing";
 import { getModulesEnabled } from "../lib/permissions";
+import { publicEmail } from "../../shared/identity";
 
 export const me = {
   get: authed.handler(async ({ context }) => {
@@ -15,6 +16,7 @@ export const me = {
     const allVenues = await db.select().from(venues);
     return {
       ...context.me,
+      email: publicEmail(context.me.email),
       workspace: { name: ws?.name ?? "Oriental Teahouse Group", active: access.active, mode: access.mode },
       venues: allVenues.filter((v) => context.me.venueIds.includes(v.id)),
       modulesEnabled: await getModulesEnabled(),

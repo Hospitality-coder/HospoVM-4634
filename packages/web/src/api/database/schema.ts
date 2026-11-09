@@ -298,6 +298,20 @@ export const announcementReads = sqliteTable(
   (t) => [primaryKey({ columns: [t.announcementId, t.userId] })],
 );
 
+/** Web Push subscriptions — one per device/browser a user enabled notifications on. */
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  device: text("device"),
+  createdAt: ts("created_at").$defaultFn(now),
+  lastUsedAt: ts("last_used_at"),
+});
+
 export const sopChannels = sqliteTable("sop_channels", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),

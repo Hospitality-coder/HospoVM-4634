@@ -8,7 +8,7 @@ import { Button, Field, Input } from "@/components/ui/kit";
 
 export default function Login() {
   const qc = useQueryClient();
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,7 @@ export default function Login() {
     setErr("");
     setBusy(true);
     try {
-      await signIn(email.trim(), password);
+      await signIn(name, password);
       if (window.location.pathname === "/login") window.history.replaceState(null, "", "/");
       await qc.resetQueries({ queryKey: orpc.me.key() });
     } catch (e) {
@@ -73,8 +73,8 @@ export default function Login() {
           <h2 className="font-display text-[38px] leading-tight font-semibold">Welcome back</h2>
           <p className="mt-1 text-[13px] text-mute">Accounts are created by your administrator.</p>
           <div className="mt-8 space-y-4">
-            <Field label="Email">
-              <Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@orientalteahouse.com.au" className="h-11" />
+            <Field label="Full legal name" hint="First and last name, exactly as on your employment paperwork.">
+              <Input type="text" autoComplete="username" autoCapitalize="words" spellCheck={false} required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Grace Liu" className="h-11" />
             </Field>
             <Field label="Password">
               <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="h-11" />

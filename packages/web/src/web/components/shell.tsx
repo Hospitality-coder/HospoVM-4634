@@ -8,6 +8,7 @@ import { useVenue } from "@/lib/venue";
 import { signOut } from "@/lib/auth";
 import { NAV, STAFF_LOCKED_PREVIEW, type NavItem } from "@/lib/nav";
 import { Avatar } from "./ui/kit";
+import { PushSync } from "./notifications";
 
 function useVisibleNav() {
   const me = useMe();
@@ -195,6 +196,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </motion.div>
         )}
       </AnimatePresence>
+      <PushSync />
       <main className="lg:pl-[248px]">
         <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-7 sm:py-8">{children}</div>
       </main>

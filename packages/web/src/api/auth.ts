@@ -1,7 +1,8 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { bearer } from "better-auth/plugins";
+import { bearer, username } from "better-auth/plugins";
 import { db } from "./database";
+import { isValidLoginName, normalizeLoginName, tidyName } from "../shared/identity";
 
 export const auth = betterAuth({
   basePath: "/api/auth",
@@ -14,5 +15,16 @@ export const auth = betterAuth({
     const origin = request?.headers.get("origin");
     return origin ? [origin] : ["*"];
   },
-  plugins: [bearer()],
+  plugins: [
+    bearer(),
+    // Staff sign in with their full legal name (case/spacing-insensitive) + password.
+    username({
+      minUsernameLength: 3,
+      maxUsernameLength: 80,
+      usernameNormalization: normalizeLoginName,
+      displayUsernameNormalization: tidyName,
+      usernameValidator: isValidLoginName,
+      validationOrder: { username: "pre-normalization" },
+    }),
+  ],
 });

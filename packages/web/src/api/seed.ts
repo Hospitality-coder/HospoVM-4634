@@ -7,6 +7,7 @@ import { db } from "./database";
 import * as s from "./database/schema";
 import { auth } from "./auth";
 import { today, addDays, weekStart } from "./lib/dates";
+import { INTERNAL_EMAIL_DOMAIN, normalizeLoginName } from "../shared/identity";
 import {
   VENUES, PEOPLE, MILESTONES, COURSES, JOURNEYS, SUPPLIERS, ITEMS, CHECKLISTS, SOPS, ANNOUNCEMENTS, CHAT, EVENTS, INTEGRATIONS,
 } from "./seed-data";
@@ -25,7 +26,7 @@ async function wipe() {
     "module_completions", "course_assignments", "course_modules", "courses", "certifications",
     "stock_movements", "stock_levels", "inventory_items", "suppliers",
     "staff_milestones", "milestones", "shifts", "permissions", "user_venues", "profiles",
-    "session", "account", "verification", "user", "venues", "settings", "access_codes", "workspace",
+    "push_subscriptions", "session", "account", "verification", "user", "venues", "settings", "access_codes", "workspace",
   ];
   for (const t of tables) await db.run(sql.raw(`DELETE FROM "${t}"`));
 }
@@ -36,6 +37,7 @@ async function main() {
   const t = today();
 
   await db.insert(s.workspace).values({ id: 1, name: "Oriental Teahouse Group", accessMode: "none" });
+  // Founders code is kept for a future paid tier; the base plan is currently $0 (see shared/pricing.ts).
   await db.insert(s.accessCodes).values({ code: "OTG-FOUNDERS-2026", label: "Founders — free ongoing access", maxUses: 1 });
 
   const vs = await db.insert(s.venues).values(VENUES).returning();
@@ -48,8 +50,9 @@ async function main() {
   for (const [i, [name, local, role, position, department, rate, type, vlist]] of PEOPLE.entries()) {
     const id = crypto.randomUUID();
     uid[local] = id;
-    const email = `${local}@orientalteahouse.com.au`;
-    await db.insert(s.user).values({ id, name, email, emailVerified: true });
+    // Staff sign in with their full legal name — no email needed.
+    const email = `${id}@${INTERNAL_EMAIL_DOMAIN}`;
+    await db.insert(s.user).values({ id, name, email, emailVerified: true, username: normalizeLoginName(name), displayUsername: name });
     await db.insert(s.account).values({ id: crypto.randomUUID(), accountId: id, providerId: "credential", userId: id, password: hash });
     await db.insert(s.profiles).values({
       userId: id, role, position, department, hourlyRate: rate || 45, employmentType: type,

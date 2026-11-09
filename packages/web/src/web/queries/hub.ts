@@ -6,7 +6,7 @@ import { useAction } from "../lib/mutate";
 export const useAnnouncements = () => useQuery(orpc.announcements.list.queryOptions());
 export const useReaders = (id: number | null) => useQuery({ ...orpc.announcements.readers.queryOptions({ input: { id: id ?? 0 } }), enabled: !!id });
 export const useMarkRead = () => useAction(orpc.announcements.markRead.mutationOptions(), [orpc.announcements.key()], false);
-export const useSaveAnnouncement = () => useAction(orpc.announcements.save.mutationOptions(), [orpc.announcements.key(), orpc.dashboard.key()], "Announcement posted");
+export const useSaveAnnouncement = () => useAction(orpc.announcements.save.mutationOptions(), [orpc.announcements.key(), orpc.dashboard.key()], false);
 export const useRemoveAnnouncement = () => useAction(orpc.announcements.remove.mutationOptions(), [orpc.announcements.key()], "Removed");
 
 /* SOPs */

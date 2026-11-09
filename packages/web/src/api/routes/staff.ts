@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publicEmail } from "../../shared/identity";
 import { and, eq, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
@@ -59,7 +60,7 @@ export const staff = {
         const done = sm.filter((s) => s.userId === u.id && s.status === "completed" && relevant.some((m) => m.id === s.milestoneId)).length;
         const myCerts = certs.filter((c) => c.userId === u.id);
         return {
-          id: u.id, name: u.name, email: u.email, role: p.role, position: p.position, department: p.department,
+          id: u.id, name: u.name, email: publicEmail(u.email), role: p.role, position: p.position, department: p.department,
           avatarColor: p.avatarColor, employmentType: p.employmentType, startDate: p.startDate,
           hourlyRate: showPay ? p.hourlyRate : null,
           venueIds: uv.filter((v) => v.userId === u.id).map((v) => v.venueId),
@@ -95,7 +96,7 @@ export const staff = {
       onboarding = { status: ob.status, journey: j?.name, total: steps.length, done: prog.filter((x) => steps.some((s) => s.id === x.stepId)).length };
     }
     return {
-      id, name: row.user.name, email: row.user.email, role: p.role, position: p.position, department: p.department,
+      id, name: row.user.name, email: publicEmail(row.user.email), role: p.role, position: p.position, department: p.department,
       phone: p.phone, employmentType: p.employmentType, startDate: p.startDate, avatarColor: p.avatarColor,
       hourlyRate: can(me, "wages", "view") ? p.hourlyRate : null,
       venueIds: uv.map((v) => v.venueId),

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Eye, Megaphone, Pencil, Pin, Plus, Trash2 } from "lucide-react";
+import { BellRing, Eye, Megaphone, Pencil, Pin, Plus, Trash2 } from "lucide-react";
 import { useAnnouncements, useMarkRead, useReaders, useSaveAnnouncement, useRemoveAnnouncement } from "@/queries/hub";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
 import { dateTime, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { toast } from "@/lib/toast";
 import { Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Progress, Reveal, Select, Textarea, Toggle } from "@/components/ui/kit";
 import { Prose } from "@/components/media";
+import { NotificationsCard } from "@/components/notifications";
 
 type Ann = NonNullable<ReturnType<typeof useAnnouncements>["data"]>["items"][number];
 
@@ -25,6 +27,10 @@ export default function Announcements() {
     if (unread.length) mark.mutate({ ids: unread });
   }, [q.data, mark]);
 
+  useEffect(() => {
+    if (q.data && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [q.data]);
+
   const vName = (id: number | null) => (id ? (venues.find((v) => v.id === id)?.shortName ?? "Venue") : "Whole group");
 
   return (
@@ -35,13 +41,14 @@ export default function Announcements() {
         subtitle="Updates from management — read receipts show who's seen what."
         actions={q.data?.canEdit && <Button icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New announcement</Button>}
       />
+      <div className="mx-auto mb-5 max-w-3xl"><NotificationsCard /></div>
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
       {q.data && q.data.items.length === 0 && <Card><Empty icon={<Megaphone className="size-5" />} title="No announcements yet" /></Card>}
       <div className="mx-auto max-w-3xl space-y-4">
         {q.data?.items.map((a, i) => (
           <Reveal key={a.id} i={i}>
-            <Card className={cn("relative overflow-hidden p-5 md:p-6", a.pinned && "border-gold/50")}>
+            <Card id={`a${a.id}`} className={cn("relative scroll-mt-20 overflow-hidden p-5 md:p-6", a.pinned && "border-gold/50")}>
               {a.pinned && <div className="absolute inset-y-0 left-0 w-1 bg-gold" />}
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
                 {a.pinned && <Pill tone="gold"><Pin className="size-3" /> Pinned</Pill>}
@@ -90,7 +97,18 @@ function AnnModal({ ann, onClose }: { ann: Ann | null; onClose: () => void }) {
         <>
           {ann && <Button variant="danger" className="mr-auto" icon={<Trash2 className="size-4" />} loading={del.isPending} onClick={() => del.mutate({ id: ann.id }, { onSuccess: onClose })}>Delete</Button>}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={save.isPending} disabled={!title || !body} onClick={() => save.mutate({ id: ann?.id, title, body, venueId: venueId || null, pinned }, { onSuccess: onClose })}>
+          <Button loading={save.isPending} disabled={!title || !body} onClick={() =>
+              save.mutate(
+                { id: ann?.id, title, body, venueId: venueId || null, pinned },
+                {
+                  onSuccess: (r) => {
+                    if (r.notified) toast(r.notified.devices ? `Posted — notification sent to ${r.notified.devices} device${r.notified.devices === 1 ? "" : "s"}` : "Posted — nobody in this audience has notifications on yet");
+                    else toast("Announcement saved");
+                    onClose();
+                  },
+                },
+              )
+            }>
             {ann ? "Save" : "Post"}
           </Button>
         </>
@@ -108,6 +126,12 @@ function AnnModal({ ann, onClose }: { ann: Ann | null; onClose: () => void }) {
           </Field>
           <Field label="Pin to top"><div className="flex h-9 items-center"><Toggle checked={pinned} onChange={setPinned} /></div></Field>
         </div>
+        {!ann && (
+          <p className="flex items-start gap-2 rounded-[10px] bg-paper-2 px-3 py-2.5 text-[12.5px] text-mute">
+            <BellRing className="mt-0.5 size-3.5 shrink-0 text-cinnabar" />
+            Posting sends a phone notification to everyone in this audience who has notifications turned on.
+          </p>
+        )}
       </div>
     </Modal>
   );

@@ -46,7 +46,7 @@ export default function StaffDetail() {
                 <span>
                   {m.position} · {m.employmentType}
                 </span>
-                <span className="flex items-center gap-1"><Mail className="size-3.5" /> {m.email}</span>
+                {m.email && <span className="flex items-center gap-1"><Mail className="size-3.5" /> {m.email}</span>}
                 {m.phone && <span className="flex items-center gap-1"><Phone className="size-3.5" /> {m.phone}</span>}
                 {m.hourlyRate != null && <span>{aud(m.hourlyRate, 2)}/h</span>}
               </div>

@@ -3,20 +3,28 @@ import { eq, sql } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { authed } from "../middleware/auth";
 import { db } from "../database";
-import { workspace, accessCodes } from "../database/schema";
+import { workspace, accessCodes, profiles } from "../database/schema";
 import { autumn, PLAN_ID, workspaceAccess, getWorkspace, clearAccessCache } from "../lib/billing";
 import { needAdmin } from "../lib/permissions";
+import { PRICING, isFreePlan } from "../../shared/pricing";
+import { publicEmail } from "../../shared/identity";
 
 export const billing = {
   status: authed.handler(async ({ context }) => {
     const access = await workspaceAccess();
     const ws = await getWorkspace();
+    const admins = (await db.select({ id: profiles.userId }).from(profiles).where(eq(profiles.role, "admin"))).length;
+    const extraAdmins = Math.max(0, admins - PRICING.includedAdmins);
     let plan: { name: string; amount: number; interval: string } | null = null;
-    try {
-      const p = await autumn.plans.get({ planId: PLAN_ID });
-      plan = { name: p.name, amount: p.price?.amount ?? 149, interval: p.price?.interval ?? "month" };
-    } catch {
-      plan = { name: "Teahouse Group Pro", amount: 149, interval: "month" };
+    if (isFreePlan()) {
+      plan = { name: "Teahouse Group", amount: PRICING.basePrice, interval: PRICING.interval };
+    } else {
+      try {
+        const p = await autumn.plans.get({ planId: PLAN_ID });
+        plan = { name: p.name, amount: p.price?.amount ?? PRICING.basePrice, interval: p.price?.interval ?? PRICING.interval };
+      } catch {
+        plan = { name: "Teahouse Group", amount: PRICING.basePrice, interval: PRICING.interval };
+      }
     }
     return {
       active: access.active,
@@ -26,6 +34,14 @@ export const billing = {
       code: context.me.role === "admin" ? ws?.accessCode : null,
       grantedAt: ws?.accessGrantedAt,
       plan,
+      seats: {
+        admins,
+        included: PRICING.includedAdmins,
+        extra: extraAdmins,
+        extraPrice: PRICING.extraAdminPrice,
+        monthlyTotal: PRICING.basePrice + extraAdmins * PRICING.extraAdminPrice,
+        currency: PRICING.currency,
+      },
     };
   }),
 
@@ -36,7 +52,7 @@ export const billing = {
       const ws = await getWorkspace();
       if (!ws?.ownerUserId) await db.update(workspace).set({ ownerUserId: context.me.id }).where(eq(workspace.id, 1));
       const ownerId = ws?.ownerUserId ?? context.me.id;
-      await autumn.customers.getOrCreate({ customerId: ownerId, name: context.me.name, email: context.me.email });
+      await autumn.customers.getOrCreate({ customerId: ownerId, name: context.me.name, email: publicEmail(context.me.email) ?? undefined });
       const res = await autumn.billing.attach({
         customerId: ownerId,
         planId: PLAN_ID,

@@ -1,4 +1,5 @@
 import { createAuthClient } from "better-auth/react";
+import { usernameClient } from "better-auth/client/plugins";
 
 const TOKEN_KEY = "otg_bearer";
 
@@ -22,6 +23,7 @@ export function setToken(token: string) {
 export const authClient = createAuthClient({
   baseURL: window.location.origin,
   basePath: "/api/auth",
+  plugins: [usernameClient()],
   fetchOptions: {
     auth: { type: "Bearer", token: () => getToken() },
     onSuccess: (ctx) => {
@@ -31,9 +33,14 @@ export const authClient = createAuthClient({
   },
 });
 
-export async function signIn(email: string, password: string) {
-  const res = await authClient.signIn.email({ email, password });
-  if (res.error) throw new Error(res.error.message ?? "Sign in failed");
+/** Staff sign in with their full legal name (not case-sensitive). */
+export async function signIn(fullName: string, password: string) {
+  const res = await authClient.signIn.username({ username: fullName.trim().replace(/\s+/g, " "), password });
+  if (res.error) {
+    const code = res.error.code ?? "";
+    if (res.error.status === 401 || code.includes("INVALID")) throw new Error("That name and password don't match. Use your full legal name as your administrator entered it.");
+    throw new Error(res.error.message ?? "Sign in failed");
+  }
   return res.data;
 }
 

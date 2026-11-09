@@ -2,6 +2,8 @@ import { Autumn } from "autumn-js";
 import { eq } from "drizzle-orm";
 import { db } from "../database";
 import { workspace, user } from "../database/schema";
+import { isFreePlan } from "../../shared/pricing";
+import { publicEmail } from "../../shared/identity";
 
 export const PLAN_ID = "group_pro";
 export const autumn = new Autumn();
@@ -24,7 +26,7 @@ export async function hasSubscription(ownerId: string): Promise<boolean> {
     const c = await autumn.customers.getOrCreate({
       customerId: ownerId,
       name: owner?.name,
-      email: owner?.email,
+      email: publicEmail(owner?.email) ?? undefined,
     });
     return c.subscriptions.some((s) => s.planId === PLAN_ID && s.status === "active");
   } catch (e) {
@@ -34,6 +36,8 @@ export async function hasSubscription(ownerId: string): Promise<boolean> {
 }
 
 export async function workspaceAccess(): Promise<{ active: boolean; mode: string }> {
+  // Base plan is $0: the whole group is open, no paywall.
+  if (isFreePlan()) return { active: true, mode: "free" };
   const ws = await getWorkspace();
   if (!ws) return { active: false, mode: "none" };
   if (ws.accessMode === "code") return { active: true, mode: "code" };
