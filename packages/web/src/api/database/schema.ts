@@ -350,6 +350,8 @@ export const chatMembers = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** Member turned off phone alerts for this group (they still see messages in the app). */
+    muted: integer("muted", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.groupId, t.userId] })],
 );

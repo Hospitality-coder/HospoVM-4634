@@ -96,8 +96,8 @@ export function NotificationsCard({ className, onDone }: { className?: string; o
   }
 
   let icon = <Bell className="size-5" />;
-  let title = "Get announcements on your phone";
-  let body: React.ReactNode = "Turn on notifications and you'll get an alert the moment management posts an announcement.";
+  let title = "Get alerts on your phone";
+  let body: React.ReactNode = "Turn on notifications on this phone and you'll get an alert for new announcements and for every message in your chat groups — even when the app is closed.";
   let action: React.ReactNode = null;
 
   if (!dev.ready || status.isLoading) {
@@ -133,7 +133,7 @@ export function NotificationsCard({ className, onDone }: { className?: string; o
   } else if (on) {
     icon = <BellRing className="size-5" />;
     title = "Notifications are on for this device";
-    body = "You'll get an alert for every new announcement for your venue.";
+    body = "This device gets an alert for new announcements and chat messages. Mute individual chat groups from Team Chat or My account.";
     action = (
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" loading={test.isPending} onClick={() => test.mutate({}, { onSuccess: (r) => toast(r.sent ? "Test sent" : "Couldn't reach this device", r.sent ? undefined : "err") })}>

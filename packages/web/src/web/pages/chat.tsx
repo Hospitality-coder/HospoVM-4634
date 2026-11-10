@@ -1,22 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, MessageCircle, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
-import { useChatGroups, useMessages, useSendMessage, useSaveGroup, useDeleteGroup, useChatPeople } from "@/queries/hub";
+import { ArrowLeft, Bell, BellOff, BellRing, MessageCircle, Pencil, Phone, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import { useChatGroups, useMessages, useSendMessage, useSaveGroup, useDeleteGroup, useChatPeople, useSetGroupMute, useGroupMembers } from "@/queries/hub";
+import { NotificationsNudge } from "@/components/notifications";
+import { telHref } from "../../shared/phone";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Spinner, Textarea } from "@/components/ui/kit";
+import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Spinner, Textarea } from "@/components/ui/kit";
 
 type Group = NonNullable<ReturnType<typeof useChatGroups>["data"]>["groups"][number];
 const COLORS = ["#D7261E", "#B8924A", "#2F6B57", "#160F3F", "#8C5A3C", "#5E6B7A"];
 
 export default function Chat() {
   const g = useChatGroups();
-  const [groupId, setGroupId] = useState<number | null>(null);
+  // ?g=<id> opens a group directly — that's where a tapped phone notification lands.
+  const [groupId, setGroupId] = useState<number | null>(() => Number(new URLSearchParams(window.location.search).get("g")) || null);
   const [editing, setEditing] = useState<Group | "new" | null>(null);
+  const [showMembers, setShowMembers] = useState(false);
   const group = g.data?.groups.find((x) => x.id === groupId) ?? null;
 
   useEffect(() => {
     if (groupId == null && g.data?.groups.length && window.innerWidth >= 1024) setGroupId(g.data.groups[0].id);
   }, [g.data, groupId]);
+
+  // Keep the open group in the URL so the phone knows not to buzz for a chat you're already reading.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (groupId) url.searchParams.set("g", String(groupId));
+    else url.searchParams.delete("g");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, [groupId]);
 
   return (
     <div>
@@ -26,6 +38,7 @@ export default function Chat() {
         subtitle="Group channels set up by management — shift swaps, service notes, kitchen calls."
         actions={g.data?.canManage && <Button icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New group</Button>}
       />
+      <NotificationsNudge />
       {g.isLoading && <Loading />}
       {g.error && <ErrorNote error={g.error} />}
       {g.data && g.data.groups.length === 0 && <Card><Empty icon={<MessageCircle className="size-5" />} title="No groups yet" body="You'll appear here once a manager adds you to a group." /></Card>}
@@ -44,7 +57,10 @@ export default function Chat() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[13.5px] font-semibold">{x.name}</span>
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate text-[13.5px] font-semibold">{x.name}</span>
+                        {x.muted && <BellOff className="size-3 shrink-0 text-mute" aria-label="Muted" />}
+                      </span>
                       {x.last && <span className="shrink-0 text-[10.5px] text-mute">{timeAgo(x.last.createdAt)}</span>}
                     </span>
                     <span className="block truncate text-[12px] text-mute">{x.last ? `${x.last.name.split(" ")[0]}: ${x.last.body}` : `${x.members.length} members`}</span>
@@ -54,20 +70,22 @@ export default function Chat() {
             </div>
           </div>
           {group ? (
-            <Conversation key={group.id} group={group} canManage={g.data.canManage} onBack={() => setGroupId(null)} onEdit={() => setEditing(group)} />
+            <Conversation key={group.id} group={group} canManage={g.data.canManage} onBack={() => setGroupId(null)} onEdit={() => setEditing(group)} onMembers={() => setShowMembers(true)} />
           ) : (
             <div className="hidden place-items-center text-[13px] text-mute lg:grid">Choose a group</div>
           )}
         </Card>
       )}
+      {showMembers && group && <MembersModal group={group} onClose={() => setShowMembers(false)} />}
       {editing && <GroupModal group={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={(id) => setGroupId(id)} />}
     </div>
   );
 }
 
-function Conversation({ group, canManage, onBack, onEdit }: { group: Group; canManage: boolean; onBack: () => void; onEdit: () => void }) {
+function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: Group; canManage: boolean; onBack: () => void; onEdit: () => void; onMembers: () => void }) {
   const m = useMessages(group.id);
   const send = useSendMessage();
+  const mute = useSetGroupMute();
   const [body, setBody] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const count = m.data?.length ?? 0;
@@ -89,8 +107,22 @@ function Conversation({ group, canManage, onBack, onEdit }: { group: Group; canM
         <span className="size-2.5 rounded-full" style={{ background: group.color }} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14.5px] font-semibold">{group.name}</div>
-          <div className="flex items-center gap-1 text-[11.5px] text-mute"><Users className="size-3" /> {group.members.length} members{group.description ? ` · ${group.description}` : ""}</div>
+          <button type="button" onClick={onMembers} className="flex max-w-full items-center gap-1 truncate text-[11.5px] text-mute hover:text-ink">
+            <Users className="size-3 shrink-0" /> <span className="truncate">{group.members.length} members{group.description ? ` · ${group.description}` : ""}</span>
+          </button>
         </div>
+        {group.isMember && (
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={mute.isPending}
+            icon={!mute.isPending ? (group.muted ? <BellOff className="size-3.5" /> : <BellRing className="size-3.5" />) : undefined}
+            onClick={() => mute.mutate({ groupId: group.id, muted: !group.muted })}
+            title={group.muted ? "Phone alerts are off for this group — tap to turn on" : "Phone alerts are on — tap to mute this group"}
+          >
+            <span className="hidden sm:inline">{group.muted ? "Muted" : "Alerts on"}</span>
+          </Button>
+        )}
         {canManage && <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={onEdit} aria-label="Edit group" />}
       </div>
       <div className="scroll-thin flex-1 space-y-3 overflow-y-auto bg-paper/40 px-4 py-4">
@@ -132,6 +164,44 @@ function Conversation({ group, canManage, onBack, onEdit }: { group: Group; canM
         <Button className="h-10" disabled={!body.trim()} loading={send.isPending} icon={!send.isPending ? <Send className="size-4" /> : undefined} onClick={submit} aria-label="Send" />
       </div>
     </div>
+  );
+}
+
+function MembersModal({ group, onClose }: { group: Group; onClose: () => void }) {
+  const q = useGroupMembers(group.id);
+  return (
+    <Modal open onClose={onClose} eyebrow="Chat group" title={group.name}>
+      {q.isLoading && <Loading />}
+      {q.error && <ErrorNote error={q.error} />}
+      {q.data && (
+        <>
+          <p className="mb-3 text-[12.5px] text-mute">
+            Everyone here gets a phone alert for new messages once they've turned notifications on. <Bell className="inline size-3 text-jade" /> means alerts are reaching their phone.
+          </p>
+          <div className="divide-y divide-line/70 rounded-[12px] border border-line">
+            {q.data.map((p) => (
+              <div key={p.id} className="flex items-center gap-3 px-3 py-2.5">
+                <Avatar name={p.name} color={p.avatarColor} size={32} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-[13px] font-medium">
+                    <span className="truncate">{p.me ? `${p.name} (you)` : p.name}</span>
+                    {p.alerts ? <Bell className="size-3 shrink-0 text-jade" aria-label="Alerts on" /> : p.muted ? <BellOff className="size-3 shrink-0 text-mute" aria-label="Muted" /> : null}
+                  </div>
+                  <div className="truncate text-[11.5px] text-mute">{p.position}</div>
+                </div>
+                {p.phone ? (
+                  <a href={telHref(p.phone)} className="inline-flex items-center gap-1.5 rounded-[9px] border border-line px-2.5 py-1.5 text-[12px] font-medium text-ink hover:border-ink/40">
+                    <Phone className="size-3.5" /> {p.phone}
+                  </a>
+                ) : (
+                  <Pill>No phone</Pill>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 

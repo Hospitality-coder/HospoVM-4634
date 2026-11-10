@@ -8,6 +8,7 @@ import { auth } from "../auth";
 import { workspaceAccess, getWorkspace } from "../lib/billing";
 import { getModulesEnabled } from "../lib/permissions";
 import { publicEmail } from "../../shared/identity";
+import { MIN_PASSWORD } from "../../shared/passwords";
 
 export const me = {
   get: authed.handler(async ({ context }) => {
@@ -24,7 +25,7 @@ export const me = {
   }),
 
   changePassword: authed
-    .input(z.object({ currentPassword: z.string(), newPassword: z.string().min(8) }))
+    .input(z.object({ currentPassword: z.string(), newPassword: z.string().min(MIN_PASSWORD) }))
     .handler(async ({ input, context }) => {
       try {
         await auth.api.changePassword({

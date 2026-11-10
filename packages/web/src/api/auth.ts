@@ -8,7 +8,7 @@ export const auth = betterAuth({
   basePath: "/api/auth",
   baseURL: process.env.WEBSITE_URL,
   database: drizzleAdapter(db, { provider: "sqlite" }),
-  emailAndPassword: { enabled: true, minPasswordLength: 8 },
+  emailAndPassword: { enabled: true, minPasswordLength: 6 },
   secret: process.env.BETTER_AUTH_SECRET,
   session: { expiresIn: 60 * 60 * 24 * 30 },
   trustedOrigins: (request) => {

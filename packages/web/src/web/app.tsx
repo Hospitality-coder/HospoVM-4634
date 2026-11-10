@@ -1,6 +1,6 @@
 import { Redirect, Route, Switch } from "wouter";
 import type { ComponentType } from "react";
-import { AgentFeedback, RunableBadge } from "@runablehq/website-runtime";
+import { AgentFeedback } from "@runablehq/website-runtime";
 import { Provider } from "./components/provider";
 import { Toaster } from "./components/toaster";
 import { Shell } from "./components/shell";
@@ -31,6 +31,7 @@ import Events from "./pages/events";
 import Announcements from "./pages/announcements";
 import Procedures from "./pages/procedures";
 import Chat from "./pages/chat";
+import Account from "./pages/account";
 import Soon from "./pages/soon";
 import AdminUsers from "./pages/admin/users";
 import AdminSettings from "./pages/admin/settings";
@@ -74,6 +75,7 @@ function AppRoutes() {
         <Route path="/announcements" component={guard(Announcements, "announcements")} />
         <Route path="/procedures" component={guard(Procedures, "procedures")} />
         <Route path="/chat" component={guard(Chat, "chat")} />
+        <Route path="/account" component={Account} />
         <Route path="/soon/:key" component={Soon} />
         <Route path="/billing" component={guard(Billing, undefined, true)} />
         <Route path="/admin/users" component={guard(AdminUsers, undefined, true)} />
@@ -114,8 +116,6 @@ function App() {
       <Toaster />
       {/* Do not remove — off by default, activated by parent iframe via postMessage */}
       {import.meta.env.DEV && <AgentFeedback />}
-      {/* "Made with Runable" badge - if user asks to remove the runable badge, remove this code as well as comment */}
-      {<RunableBadge />}
     </Provider>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy } from "lucide-react";
+import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing, Phone } from "lucide-react";
 import { useUsers, useUser, useCreateUser, useUpdateUser, useSetPermissions, useResetPassword, useSetActive, useSettings } from "@/queries/admin";
 import { useJourneyOptions } from "@/queries/onboarding";
 import { useVenue } from "@/lib/venue";
@@ -7,13 +7,49 @@ import { useMe } from "@/lib/me";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { MODULES, DEFAULT_ROLE_LEVELS, SENSITIVE, type Level, type ModuleKey, type Role } from "../../../shared/modules";
+import { MIN_PASSWORD } from "../../../shared/passwords";
+import { isValidPhone } from "../../../shared/phone";
 import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Tabs } from "@/components/ui/kit";
 
 type U = NonNullable<ReturnType<typeof useUsers>["data"]>[number];
 
-function tempPassword() {
-  const words = ["Jasmine", "Oolong", "Dumpling", "Lantern", "Bamboo", "Lotus", "Pearl", "Dragon"];
-  return `${words[Math.floor(Math.random() * words.length)]}-${Math.floor(1000 + Math.random() * 9000)}!`;
+/** Easy to read out and type on a phone: word + 4 digits, e.g. "lotus4821". */
+function simplePassword() {
+  const words = ["jasmine", "oolong", "dumpling", "lantern", "bamboo", "lotus", "pearl", "dragon"];
+  return `${words[Math.floor(Math.random() * words.length)]}${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
+/** Password input with show/hide, copy and "make one up" buttons. */
+function PasswordInput({ value, onChange, defaultPassword }: { value: string; onChange: (v: string) => void; defaultPassword?: string | null }) {
+  const [show, setShow] = useState(true);
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-2">
+        <Input type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)} className="font-mono" autoComplete="new-password" aria-label="Password" />
+        <Button variant="secondary" icon={show ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />} onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} />
+        <Button variant="secondary" icon={<Copy className="size-3.5" />} onClick={() => { navigator.clipboard?.writeText(value); toast("Copied"); }} aria-label="Copy password" />
+      </div>
+      <div className="flex flex-wrap gap-1.5 text-[11.5px]">
+        {defaultPassword && value !== defaultPassword && (
+          <button type="button" onClick={() => onChange(defaultPassword)} className="rounded-full border border-line px-2.5 py-0.5 text-mute hover:border-ink/40 hover:text-ink">Use group default</button>
+        )}
+        <button type="button" onClick={() => onChange(simplePassword())} className="rounded-full border border-line px-2.5 py-0.5 text-mute hover:border-ink/40 hover:text-ink">Suggest a simple one</button>
+        {value.length > 0 && value.length < MIN_PASSWORD && <span className="py-0.5 text-cinnabar">At least {MIN_PASSWORD} characters</span>}
+      </div>
+    </div>
+  );
+}
+
+function RequireChangeBox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label aria-label="Ask them to choose their own password at next sign-in" className="flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-line px-3 py-2.5 text-[12.5px]">
+      <input type="checkbox" aria-label="Require password change" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 accent-[var(--cinnabar)]" />
+      <span>
+        <span className="font-medium text-ink">Ask them to choose their own password at next sign-in</span>
+        <span className="block text-mute">Leave off to keep the password you set here — you stay in control of it.</span>
+      </span>
+    </label>
+  );
 }
 
 export default function AdminUsers() {
@@ -66,9 +102,14 @@ export default function AdminUsers() {
                     <span className="text-[14px] font-semibold">{u.name}</span>
                     <Pill tone={u.role === "admin" ? "ink" : u.role === "manager" ? "gold" : "mute"}>{u.role}</Pill>
                     {!u.active && <Pill tone="red">Deactivated</Pill>}
-                    {u.mustChangePassword && <Pill tone="amber">Temp password</Pill>}
+                    {u.mustChangePassword && <Pill tone="amber">Must change password</Pill>}
+                    {u.devices > 0 && <span title={`Phone alerts on · ${u.devices} device${u.devices === 1 ? "" : "s"}`}><BellRing className="size-3.5 text-jade" aria-label="Phone alerts on" /></span>}
                   </div>
-                  <div className="truncate text-[12px] text-mute">{u.position}{u.email ? ` · ${u.email}` : ""}</div>
+                  <div className="truncate text-[12px] text-mute">
+                    {u.position}
+                    {u.phone ? <> · <Phone className="inline size-3" /> {u.phone}</> : ""}
+                    {u.email ? ` · ${u.email}` : ""}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {u.venueIds.map((v) => {
@@ -84,7 +125,7 @@ export default function AdminUsers() {
                 <div className="flex gap-0.5">
                   <Button size="sm" variant="ghost" icon={<UserCog className="size-3.5" />} onClick={() => setEdit(u)}>Edit</Button>
                   {u.role !== "admin" && <Button size="sm" variant="ghost" icon={<ShieldCheck className="size-3.5" />} onClick={() => setPerms(u)}>Access</Button>}
-                  <Button size="sm" variant="ghost" icon={<KeyRound className="size-3.5" />} onClick={() => setReset(u)} aria-label="Reset password" />
+                  <Button size="sm" variant="ghost" icon={<KeyRound className="size-3.5" />} onClick={() => setReset(u)} aria-label="Set password" title="Set password" />
                   <ActiveToggle u={u} />
                 </div>
               </div>
@@ -113,10 +154,13 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
   const journeys = useJourneyOptions();
   const create = useCreateUser();
   const update = useUpdateUser();
+  const settings = useSettings();
+  const policy = settings.data?.passwordPolicy;
+  const [requireChange, setRequireChange] = useState(false);
   const [f, setF] = useState({
     name: u?.name ?? "",
     email: u?.email ?? "",
-    password: tempPassword(),
+    password: simplePassword(),
     role: (u?.role ?? "staff") as Role,
     position: u?.position ?? "Team Member",
     department: u?.department ?? "FOH",
@@ -128,6 +172,15 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     journeyId: (u?.onboarding?.journeyId ?? 0) as number,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
+  // Pre-fill the group default password + change rule once settings load (new accounts only).
+  const [seeded, setSeeded] = useState(false);
+  useEffect(() => {
+    if (u || seeded || !policy) return;
+    if (policy.defaultPassword) set("password", policy.defaultPassword);
+    setRequireChange(policy.requireChange);
+    setSeeded(true);
+  }, [policy, u, seeded]);
+  const phoneBad = f.phone.trim().length > 0 && !isValidPhone(f.phone);
   useEffect(() => {
     if (!u && f.role === "staff" && !f.journeyId && journeys.data?.length) set("journeyId", journeys.data[0].id);
   }, [journeys.data, u, f.role, f.journeyId]);
@@ -142,11 +195,11 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     if (u) update.mutate({ id: u.id, ...payload, email: f.email.trim() }, { onSuccess: onClose });
     else
       create.mutate(
-        { ...payload, email: f.email.trim(), password: f.password },
+        { ...payload, email: f.email.trim(), password: f.password, requireChange },
         {
           onSuccess: (r) => {
             navigator.clipboard?.writeText(`Name: ${r.login}\nPassword: ${f.password}`).catch(() => {});
-            toast("Login copied — they sign in with their full name");
+            toast("Login copied — they sign in with their full name and this password");
             onClose();
           },
         },
@@ -164,7 +217,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={pending} disabled={f.name.trim().length < 3 || (!u && f.password.length < 8) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
+          <Button loading={pending} disabled={f.name.trim().length < 3 || phoneBad || (!u && f.password.length < MIN_PASSWORD) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
             {u ? "Save changes" : "Create account"}
           </Button>
         </>
@@ -178,13 +231,12 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
           <Input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
         </Field>
         {!u && (
-          <Field label="Temporary password" hint="They'll be asked to change it on first login." className="sm:col-span-2">
-            <div className="flex gap-2">
-              <Input value={f.password} onChange={(e) => set("password", e.target.value)} className="font-mono" />
-              <Button variant="secondary" icon={<Copy className="size-3.5" />} onClick={() => { navigator.clipboard?.writeText(f.password); toast("Copied"); }} aria-label="Copy password" />
-              <Button variant="secondary" onClick={() => set("password", tempPassword())}>New</Button>
-            </div>
-          </Field>
+          <div className="space-y-2 sm:col-span-2">
+            <Field label="Password" hint={policy?.defaultPassword ? "Pre-filled with your group default. Type anything you like instead." : `You choose it — anything with ${MIN_PASSWORD}+ characters. Set a group default under Settings → Passwords.`}>
+              <PasswordInput value={f.password} onChange={(v) => set("password", v)} defaultPassword={policy?.defaultPassword} />
+            </Field>
+            <RequireChangeBox checked={requireChange} onChange={setRequireChange} />
+          </div>
         )}
         <Field label="Role">
           <Select value={f.role} onChange={(e) => set("role", e.target.value as Role)}>
@@ -204,7 +256,9 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
         </Field>
         <Field label="Hourly rate (AUD)"><Input type="number" min={0} step="0.01" value={f.hourlyRate} onChange={(e) => set("hourlyRate", Number(e.target.value))} /></Field>
         <Field label="Start date"><Input type="date" value={f.startDate} onChange={(e) => set("startDate", e.target.value)} /></Field>
-        <Field label="Phone"><Input value={f.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
+        <Field label="Mobile number" hint={phoneBad ? "That doesn't look like a phone number." : "Shown in their chat groups so the team can call them."}>
+          <Input type="tel" inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} placeholder="0412 345 678" />
+        </Field>
         {f.role !== "admin" && (
           <Field label={f.role === "manager" ? "Venues they manage" : "Venues they work at"} className="sm:col-span-2">
             <div className="flex flex-wrap gap-2">
@@ -317,26 +371,41 @@ function PermsModal({ u, onClose }: { u: U; onClose: () => void }) {
 
 function ResetModal({ u, onClose }: { u: U; onClose: () => void }) {
   const m = useResetPassword();
-  const [pw, setPw] = useState(tempPassword());
+  const settings = useSettings();
+  const def = settings.data?.passwordPolicy.defaultPassword ?? null;
+  const [pw, setPw] = useState("");
+  const [requireChange, setRequireChange] = useState(false);
+  const me = useMe();
   return (
     <Modal
       open
       onClose={onClose}
-      eyebrow="Reset password"
+      eyebrow="Set password"
       title={u.name}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={m.isPending} disabled={pw.length < 8} onClick={() => m.mutate({ id: u.id, password: pw }, { onSuccess: () => { navigator.clipboard?.writeText(pw).catch(() => {}); onClose(); } })}>Set temporary password</Button>
+          <Button
+            loading={m.isPending}
+            disabled={pw.length < MIN_PASSWORD}
+            onClick={() =>
+              m.mutate(
+                { id: u.id, password: pw, requireChange },
+                { onSuccess: () => { navigator.clipboard?.writeText(`Name: ${u.name}\nPassword: ${pw}`).catch(() => {}); onClose(); } },
+              )
+            }
+          >
+            Save password
+          </Button>
         </>
       }
     >
-      <Field label="Temporary password" hint="They'll be signed out everywhere and asked to choose a new password next time they log in.">
-        <div className="flex gap-2">
-          <Input value={pw} onChange={(e) => setPw(e.target.value)} className="font-mono" />
-          <Button variant="secondary" onClick={() => setPw(tempPassword())}>New</Button>
-        </div>
-      </Field>
+      <div className="space-y-3">
+        <Field label="New password" hint={u.id === me.id ? "This is your own account — you'll stay signed in here." : "They'll be signed out on other devices and sign in again with this password. It's copied for you to pass on."}>
+          <PasswordInput value={pw} onChange={setPw} defaultPassword={def} />
+        </Field>
+        <RequireChangeBox checked={requireChange} onChange={setRequireChange} />
+      </div>
     </Modal>
   );
 }

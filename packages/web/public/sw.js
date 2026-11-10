@@ -11,14 +11,27 @@ self.addEventListener("push", (event) => {
   }
   const title = data.title || "New announcement";
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: data.body || "",
-      icon: "/icons/icon-192.png",
-      badge: "/icons/badge-96.png",
-      tag: data.tag,
-      renotify: Boolean(data.tag),
-      data: { url: data.url || "/announcements" },
-    }),
+    (async () => {
+      // Already looking at this exact chat on screen? Skip the banner — the message appears live.
+      if (data.tag && data.tag.startsWith("chat-") && data.url) {
+        const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        const target = new URL(data.url, self.location.origin);
+        const watching = wins.some((w) => {
+          if (!w.focused || w.visibilityState !== "visible") return false;
+          const u = new URL(w.url);
+          return u.pathname === target.pathname && u.searchParams.get("g") === target.searchParams.get("g");
+        });
+        if (watching) return;
+      }
+      await self.registration.showNotification(title, {
+        body: data.body || "",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
+        tag: data.tag,
+        renotify: Boolean(data.tag),
+        data: { url: data.url || "/announcements" },
+      });
+    })(),
   );
 });
 

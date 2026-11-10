@@ -8,7 +8,9 @@ export const useUser = (id: string | null) => useQuery({ ...orpc.adminUsers.get.
 export const useCreateUser = () => useAction(orpc.adminUsers.create.mutationOptions(), keys, "Account created");
 export const useUpdateUser = () => useAction(orpc.adminUsers.update.mutationOptions(), keys, "Account updated");
 export const useSetPermissions = () => useAction(orpc.adminUsers.setPermissions.mutationOptions(), keys, "Permissions saved");
-export const useResetPassword = () => useAction(orpc.adminUsers.resetPassword.mutationOptions(), keys, "Temporary password set");
+export const useResetPassword = () => useAction(orpc.adminUsers.resetPassword.mutationOptions(), keys, "Password updated");
+export const useBulkSetPassword = () => useAction(orpc.adminUsers.bulkSetPassword.mutationOptions(), keys, false);
+export const useSetPasswordPolicy = () => useAction(orpc.adminSettings.setPasswordPolicy.mutationOptions(), [orpc.adminSettings.key()], "Password settings saved");
 export const useSetActive = () => useAction(orpc.adminUsers.setActive.mutationOptions(), keys, "Account updated");
 export const useDirectory = () => useQuery(orpc.adminUsers.directory.queryOptions());
 

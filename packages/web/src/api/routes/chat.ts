@@ -1,15 +1,31 @@
 import { z } from "zod";
-import { and, eq, gt, desc, inArray } from "drizzle-orm";
+import { and, eq, gt, desc, inArray, ne } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { chatGroups, chatMembers, messages, user, profiles } from "../database/schema";
+import { chatGroups, chatMembers, messages, user, profiles, pushSubscriptions } from "../database/schema";
 import { need, can, type Me } from "../lib/permissions";
+import { sendPush } from "../lib/push";
 
 async function assertMember(me: Me, groupId: number) {
   if (me.role === "admin") return;
   const [m] = await db.select().from(chatMembers).where(and(eq(chatMembers.groupId, groupId), eq(chatMembers.userId, me.id)));
   if (!m) throw new ORPCError("FORBIDDEN", { message: "You're not in this group." });
+}
+
+async function notifyGroup(groupId: number, sender: Me, body: string) {
+  const [g] = await db.select({ name: chatGroups.name }).from(chatGroups).where(eq(chatGroups.id, groupId));
+  if (!g) return;
+  const rows = await db
+    .select({ userId: chatMembers.userId })
+    .from(chatMembers)
+    .innerJoin(profiles, eq(profiles.userId, chatMembers.userId))
+    .where(and(eq(chatMembers.groupId, groupId), eq(chatMembers.muted, false), ne(chatMembers.userId, sender.id), eq(profiles.active, true)));
+  if (!rows.length) return;
+  await sendPush(
+    rows.map((r) => r.userId),
+    { title: g.name, body: `${sender.name.split(" ")[0]}: ${body}`, url: `/chat?g=${groupId}`, tag: `chat-${groupId}` },
+  );
 }
 
 export const chat = {
@@ -25,7 +41,14 @@ export const chat = {
         .select({ body: messages.body, createdAt: messages.createdAt, name: user.name })
         .from(messages).innerJoin(user, eq(user.id, messages.userId))
         .where(eq(messages.groupId, g.id)).orderBy(desc(messages.id)).limit(1);
-      out.push({ ...g, members: mem.filter((m) => m.groupId === g.id).map((m) => m.userId), last: last ?? null });
+      const gm = mem.filter((m) => m.groupId === g.id);
+      out.push({
+        ...g,
+        members: gm.map((m) => m.userId),
+        isMember: gm.some((m) => m.userId === me.id),
+        muted: gm.find((m) => m.userId === me.id)?.muted ?? false,
+        last: last ?? null,
+      });
     }
     return {
       canManage: can(me, "chat", "edit"),
@@ -51,7 +74,38 @@ export const chat = {
     need(context.me, "chat", "view");
     await assertMember(context.me, input.groupId);
     const [row] = await db.insert(messages).values({ groupId: input.groupId, userId: context.me.id, body: input.body.trim() }).returning();
+    // Phone alert for everyone else in the group who hasn't muted it. Fire-and-forget so sending stays instant.
+    notifyGroup(input.groupId, context.me, row.body).catch((e) => console.error("[chat] push failed", e));
     return row;
+  }),
+
+  /** Turn phone alerts for one group on/off for the caller. */
+  setMute: member.input(z.object({ groupId: z.number(), muted: z.boolean() })).handler(async ({ context, input }) => {
+    need(context.me, "chat", "view");
+    const res = await db
+      .update(chatMembers)
+      .set({ muted: input.muted })
+      .where(and(eq(chatMembers.groupId, input.groupId), eq(chatMembers.userId, context.me.id)))
+      .returning();
+    if (!res.length) throw new ORPCError("BAD_REQUEST", { message: "You're not a member of this group." });
+    return { ok: true };
+  }),
+
+  /** Who's in a group, their phone number, and whether their phone alerts are on. */
+  members: member.input(z.object({ groupId: z.number() })).handler(async ({ context, input }) => {
+    need(context.me, "chat", "view");
+    await assertMember(context.me, input.groupId);
+    const rows = await db
+      .select({ id: user.id, name: user.name, position: profiles.position, phone: profiles.phone, avatarColor: profiles.avatarColor, muted: chatMembers.muted })
+      .from(chatMembers)
+      .innerJoin(user, eq(user.id, chatMembers.userId))
+      .innerJoin(profiles, eq(profiles.userId, chatMembers.userId))
+      .where(and(eq(chatMembers.groupId, input.groupId), eq(profiles.active, true)));
+    const ids = rows.map((r) => r.id);
+    const subs = ids.length ? await db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions).where(inArray(pushSubscriptions.userId, ids)) : [];
+    return rows
+      .map((r) => ({ ...r, alerts: !r.muted && subs.some((s) => s.userId === r.id), me: r.id === context.me.id }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }),
 
   saveGroup: member
@@ -63,9 +117,13 @@ export const chat = {
       if (gid) await db.update(chatGroups).set(rest).where(eq(chatGroups.id, gid));
       else gid = (await db.insert(chatGroups).values({ ...rest, createdBy: context.me.id }).returning())[0].id;
       const ids = [...new Set([...memberIds, context.me.id])];
+      // Keep each member's mute choice when the group is edited.
+      const before = await db.select().from(chatMembers).where(eq(chatMembers.groupId, gid));
       await db.delete(chatMembers).where(eq(chatMembers.groupId, gid));
       const valid = ids.length ? await db.select({ id: user.id }).from(user).where(inArray(user.id, ids)) : [];
-      if (valid.length) await db.insert(chatMembers).values(valid.map((u) => ({ groupId: gid as number, userId: u.id })));
+      if (valid.length) {
+        await db.insert(chatMembers).values(valid.map((u) => ({ groupId: gid as number, userId: u.id, muted: before.find((b) => b.userId === u.id)?.muted ?? false })));
+      }
       return { id: gid };
     }),
 

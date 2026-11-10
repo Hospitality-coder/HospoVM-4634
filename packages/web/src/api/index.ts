@@ -20,6 +20,7 @@ import { chat } from "./routes/chat";
 import { checklists } from "./routes/checklists";
 import { events } from "./routes/events";
 import { push } from "./routes/push";
+import { account } from "./routes/account";
 
 // API features are oRPC procedures, one file per feature in ./routes/.
 export const router = {
@@ -42,6 +43,7 @@ export const router = {
   checklists,
   events,
   push,
+  account,
 };
 
 export type AppRouter = typeof router;

@@ -24,6 +24,9 @@ export const useMessages = (groupId: number | null) =>
 export const useSendMessage = () => useAction(orpc.chat.send.mutationOptions(), [orpc.chat.key()], false);
 export const useSaveGroup = () => useAction(orpc.chat.saveGroup.mutationOptions(), [orpc.chat.key()], "Group saved");
 export const useDeleteGroup = () => useAction(orpc.chat.deleteGroup.mutationOptions(), [orpc.chat.key()], "Group deleted");
+export const useSetGroupMute = () => useAction(orpc.chat.setMute.mutationOptions(), [orpc.chat.key(), orpc.account.key()], false);
+export const useGroupMembers = (groupId: number | null) =>
+  useQuery({ ...orpc.chat.members.queryOptions({ input: { groupId: groupId ?? 0 } }), enabled: !!groupId });
 export const useChatPeople = (enabled: boolean) => useQuery({ ...orpc.chat.people.queryOptions(), enabled });
 
 /* Checklists */

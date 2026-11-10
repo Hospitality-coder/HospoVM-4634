@@ -4,6 +4,8 @@ import { member } from "../middleware/auth";
 import { db } from "../database";
 import { venues, integrations } from "../database/schema";
 import { needAdmin, getRoleDefaults, getModulesEnabled, setSetting, need } from "../lib/permissions";
+import { getPasswordPolicy } from "../lib/passwords";
+import { MIN_PASSWORD } from "../../shared/passwords";
 import { SENSITIVE, type Level } from "../../shared/modules";
 
 const levelZ = z.enum(["none", "view", "edit"]);
@@ -11,8 +13,16 @@ const levelZ = z.enum(["none", "view", "edit"]);
 export const adminSettings = {
   get: member.handler(async ({ context }) => {
     needAdmin(context.me);
-    return { roleDefaults: await getRoleDefaults(), modulesEnabled: await getModulesEnabled() };
+    return { roleDefaults: await getRoleDefaults(), modulesEnabled: await getModulesEnabled(), passwordPolicy: await getPasswordPolicy() };
   }),
+
+  setPasswordPolicy: member
+    .input(z.object({ defaultPassword: z.string().trim().min(MIN_PASSWORD).max(128).nullable(), requireChange: z.boolean() }))
+    .handler(async ({ context, input }) => {
+      needAdmin(context.me);
+      await setSetting("passwordPolicy", input);
+      return { ok: true };
+    }),
 
   setRoleDefaults: member
     .input(z.object({ manager: z.record(z.string(), levelZ), staff: z.record(z.string(), levelZ) }))

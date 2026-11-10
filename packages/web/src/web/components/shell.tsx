@@ -151,13 +151,15 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </nav>
       <div className="flex items-center gap-3 border-t border-white/[0.08] px-4 py-4">
-        <Avatar name={me.name} color={me.avatarColor} size={34} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-medium text-white">{me.name}</div>
-          <div className="truncate text-[11px] capitalize text-[#a89b8a]">
-            {me.role} · {me.position}
+        <Link href="/account" onClick={onNavigate} title="My account" className="flex min-w-0 flex-1 items-center gap-3 rounded-[10px] p-1 -m-1 hover:bg-white/[0.05]">
+          <Avatar name={me.name} color={me.avatarColor} size={34} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-medium text-white">{me.name}</div>
+            <div className="truncate text-[11px] text-[#a89b8a]">
+              <span className="capitalize">{me.role}</span> · My account
+            </div>
           </div>
-        </div>
+        </Link>
         <button onClick={() => signOut()} title="Sign out" className="rounded-md p-2 text-[#a89b8a] hover:bg-white/5 hover:text-white">
           <LogOut className="size-4" />
         </button>

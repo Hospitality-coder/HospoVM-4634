@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
-import { Building2, Save, SlidersHorizontal, ToggleRight } from "lucide-react";
-import { useSettings, useSetRoleDefaults, useSetModules, useVenuesAdmin, useUpdateVenue } from "@/queries/admin";
+import { Building2, Copy, Eye, EyeOff, KeyRound, Save, SlidersHorizontal, ToggleRight, TriangleAlert, Users } from "lucide-react";
+import { useSettings, useSetRoleDefaults, useSetModules, useVenuesAdmin, useUpdateVenue, useSetPasswordPolicy, useBulkSetPassword } from "@/queries/admin";
+import { useVenue } from "@/lib/venue";
+import { toast } from "@/lib/toast";
+import { MIN_PASSWORD } from "../../../shared/passwords";
 import { cn } from "@/lib/utils";
 import { MODULES, DEFAULT_ROLE_LEVELS, SENSITIVE, type Level } from "../../../shared/modules";
-import { Button, Card, CardHeader, ErrorNote, Field, Input, Loading, PageHeader, Pill, Reveal, Tabs, Toggle } from "@/components/ui/kit";
+import { Button, Card, CardHeader, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Tabs, Toggle } from "@/components/ui/kit";
 
-type Tab = "roles" | "modules" | "venues";
+type Tab = "roles" | "modules" | "venues" | "passwords";
 type Matrix = Record<"manager" | "staff", Record<string, Level>>;
 
 export default function AdminSettings() {
   const [tab, setTab] = useState<Tab>("roles");
   return (
     <div>
-      <PageHeader eyebrow="Admin" title="Settings" subtitle="Role defaults, which modules are switched on, and venue details for the whole group." />
+      <PageHeader eyebrow="Admin" title="Settings" subtitle="Role defaults, which modules are switched on, staff passwords and venue details for the whole group." />
       <Tabs
         className="mb-5"
         value={tab}
@@ -21,11 +24,13 @@ export default function AdminSettings() {
           { value: "roles", label: <span className="inline-flex items-center gap-1.5"><SlidersHorizontal className="size-3.5" /> Role defaults</span> },
           { value: "modules", label: <span className="inline-flex items-center gap-1.5"><ToggleRight className="size-3.5" /> Modules</span> },
           { value: "venues", label: <span className="inline-flex items-center gap-1.5"><Building2 className="size-3.5" /> Venues</span> },
+          { value: "passwords", label: <span className="inline-flex items-center gap-1.5"><KeyRound className="size-3.5" /> Passwords</span> },
         ]}
       />
       {tab === "roles" && <RoleDefaults />}
       {tab === "modules" && <Modules />}
       {tab === "venues" && <Venues />}
+      {tab === "passwords" && <Passwords />}
     </div>
   );
 }
@@ -222,6 +227,146 @@ function VenueCard({ v }: { v: V }) {
           Save venue
         </Button>
       </div>
+    </Card>
+  );
+}
+
+/* ───────── Passwords ───────── */
+
+function Passwords() {
+  const q = useSettings();
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorNote error={q.error} />;
+  if (!q.data) return null;
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Reveal i={0}><PolicyCard policy={q.data.passwordPolicy} /></Reveal>
+      <Reveal i={1}><BulkCard defaultPassword={q.data.passwordPolicy.defaultPassword} /></Reveal>
+    </div>
+  );
+}
+
+function PwField({ value, onChange, label, hint }: { value: string; onChange: (v: string) => void; label: string; hint?: string }) {
+  const [show, setShow] = useState(true);
+  return (
+    <Field label={label} hint={hint}>
+      <div className="flex gap-2">
+        <Input type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)} className="font-mono" autoComplete="new-password" placeholder="e.g. teahouse2026" />
+        <Button variant="secondary" icon={show ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />} onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} />
+        <Button variant="secondary" icon={<Copy className="size-3.5" />} disabled={!value} onClick={() => { navigator.clipboard?.writeText(value); toast("Copied"); }} aria-label="Copy password" />
+      </div>
+    </Field>
+  );
+}
+
+function PolicyCard({ policy }: { policy: { defaultPassword: string | null; requireChange: boolean } }) {
+  const save = useSetPasswordPolicy();
+  const [pw, setPw] = useState(policy.defaultPassword ?? "");
+  const [requireChange, setRequireChange] = useState(policy.requireChange);
+  const tooShort = pw.length > 0 && pw.trim().length < MIN_PASSWORD;
+  const dirty = pw !== (policy.defaultPassword ?? "") || requireChange !== policy.requireChange;
+  return (
+    <Card>
+      <CardHeader eyebrow="New accounts" title="Default staff password" />
+      <div className="space-y-4 px-5 pb-5">
+        <p className="text-[12.5px] text-mute">
+          Every new account you create starts with this password, so staff only need their full name and one password you choose. You can still type a different one when creating someone.
+        </p>
+        <PwField label="Group default password" value={pw} onChange={setPw} hint={tooShort ? `At least ${MIN_PASSWORD} characters.` : "Leave blank to get a simple suggestion each time instead."} />
+        <div className="flex items-center justify-between gap-3 rounded-[10px] border border-line px-3 py-2.5">
+          <div className="text-[12.5px]">
+            <div className="font-medium text-ink">Ask new staff to pick their own password</div>
+            <div className="text-mute">Off = the password you set is the one they keep using.</div>
+          </div>
+          <Toggle checked={requireChange} onChange={setRequireChange} />
+        </div>
+        <div className="flex justify-end">
+          <Button icon={<Save className="size-4" />} loading={save.isPending} disabled={!dirty || tooShort} onClick={() => save.mutate({ defaultPassword: pw.trim() ? pw.trim() : null, requireChange })}>
+            Save
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function BulkCard({ defaultPassword }: { defaultPassword: string | null }) {
+  const { venues } = useVenue();
+  const bulk = useBulkSetPassword();
+  const [pw, setPw] = useState(defaultPassword ?? "");
+  const [who, setWho] = useState<"staff" | "staff+managers">("staff");
+  const [venueId, setVenueId] = useState(0);
+  const [requireChange, setRequireChange] = useState(false);
+  const [signOut, setSignOut] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const scope = `${who === "staff" ? "all staff" : "all staff and venue managers"}${venueId ? ` at ${venues.find((v) => v.id === venueId)?.name ?? "this venue"}` : " across every venue"}`;
+  const run = () =>
+    bulk.mutate(
+      { password: pw, roles: who === "staff" ? ["staff"] : ["staff", "manager"], venueId: venueId || null, requireChange, signOut },
+      {
+        onSuccess: (r) => {
+          setConfirm(false);
+          navigator.clipboard?.writeText(pw).catch(() => {});
+          toast(`Password set for ${r.count} ${r.count === 1 ? "person" : "people"} — copied to clipboard`);
+        },
+      },
+    );
+  return (
+    <Card>
+      <CardHeader eyebrow="Everyone at once" title="Set one password for a team" />
+      <div className="space-y-4 px-5 pb-5">
+        <p className="text-[12.5px] text-mute">Replace the password of a whole team in one go — handy when people forget theirs or you want everyone on the same simple password. Administrator accounts are never changed.</p>
+        <PwField label="New password" value={pw} onChange={setPw} hint={pw.length > 0 && pw.length < MIN_PASSWORD ? `At least ${MIN_PASSWORD} characters.` : undefined} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Who">
+            <Select value={who} onChange={(e) => setWho(e.target.value as typeof who)}>
+              <option value="staff">Staff only</option>
+              <option value="staff+managers">Staff + venue managers</option>
+            </Select>
+          </Field>
+          <Field label="Venue">
+            <Select value={venueId} onChange={(e) => setVenueId(Number(e.target.value))}>
+              <option value={0}>Every venue</option>
+              {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </Select>
+          </Field>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3 rounded-[10px] border border-line px-3 py-2.5 text-[12.5px]">
+            <span><span className="font-medium text-ink">Ask them to pick their own at next sign-in</span></span>
+            <Toggle checked={requireChange} onChange={setRequireChange} />
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-[10px] border border-line px-3 py-2.5 text-[12.5px]">
+            <span><span className="font-medium text-ink">Sign them out now</span><span className="block text-mute">Off = anyone already signed in stays signed in.</span></span>
+            <Toggle checked={signOut} onChange={setSignOut} />
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <Button icon={<Users className="size-4" />} disabled={pw.length < MIN_PASSWORD} onClick={() => setConfirm(true)}>Apply to team…</Button>
+        </div>
+      </div>
+      {confirm && (
+        <Modal
+          open
+          onClose={() => setConfirm(false)}
+          eyebrow="Confirm"
+          title="Change everyone's password?"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
+              <Button variant="danger" loading={bulk.isPending} onClick={run}>Yes, set password</Button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[13px]">
+            <p>This sets the password for <b>{scope}</b> to <span className="rounded bg-paper-2 px-1.5 py-0.5 font-mono">{pw}</span>. Their old passwords stop working straight away.</p>
+            <p className="flex gap-2 rounded-[10px] bg-amber/10 px-3 py-2.5 text-[12.5px] text-[#8a5d0f]">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" /> With a shared password, anyone who knows a colleague's full name can sign in as them. Keep it to the team.
+            </p>
+            {requireChange && <Pill tone="amber">Each person will be asked to choose their own password next time</Pill>}
+          </div>
+        </Modal>
+      )}
     </Card>
   );
 }

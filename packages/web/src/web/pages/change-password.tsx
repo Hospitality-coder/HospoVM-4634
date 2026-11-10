@@ -3,6 +3,7 @@ import { KeyRound } from "lucide-react";
 import { useChangePassword } from "@/queries/me";
 import { signOut } from "@/lib/auth";
 import { Button, Card, Field, Input } from "@/components/ui/kit";
+import { MIN_PASSWORD } from "../../shared/passwords";
 
 export default function ChangePassword() {
   const change = useChangePassword();
@@ -19,20 +20,20 @@ export default function ChangePassword() {
         </div>
         <div className="eyebrow mt-5">First sign in</div>
         <h1 className="font-display mt-1 text-[32px] font-semibold leading-tight">Choose your own password</h1>
-        <p className="mt-1 text-[13px] text-mute">Your admin set a temporary password. Replace it with one only you know.</p>
+        <p className="mt-1 text-[13px] text-mute">Your admin asked you to pick your own password. Replace the one they gave you with one only you know.</p>
         <form
           className="mt-6 space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (mismatch || next.length < 8) return;
+            if (mismatch || next.length < MIN_PASSWORD) return;
             change.mutate({ currentPassword: cur, newPassword: next });
           }}
         >
-          <Field label="Temporary password">
+          <Field label="Password you were given">
             <Input type="password" required value={cur} onChange={(e) => setCur(e.target.value)} />
           </Field>
-          <Field label="New password" hint="At least 8 characters.">
-            <Input type="password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
+          <Field label="New password" hint={`At least ${MIN_PASSWORD} characters.`}>
+            <Input type="password" required minLength={MIN_PASSWORD} value={next} onChange={(e) => setNext(e.target.value)} />
           </Field>
           <Field label="Confirm new password">
             <Input type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
@@ -42,7 +43,7 @@ export default function ChangePassword() {
             <button type="button" onClick={() => signOut()} className="text-[12.5px] text-mute hover:text-ink">
               Sign out
             </button>
-            <Button type="submit" loading={change.isPending} disabled={mismatch || next.length < 8}>
+            <Button type="submit" loading={change.isPending} disabled={mismatch || next.length < MIN_PASSWORD}>
               Save password
             </Button>
           </div>

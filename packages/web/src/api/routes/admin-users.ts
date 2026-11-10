@@ -4,8 +4,11 @@ import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import {
-  user, account, session, profiles, userVenues, permissions, onboardingAssignments, onboardingProgress, onboardingJourneys,
+  user, account, session, profiles, userVenues, permissions, onboardingAssignments, onboardingProgress, onboardingJourneys, pushSubscriptions,
 } from "../database/schema";
+import { getPasswordPolicy, setPasswords } from "../lib/passwords";
+import { MIN_PASSWORD } from "../../shared/passwords";
+import { isValidPhone, tidyPhone } from "../../shared/phone";
 import { auth } from "../auth";
 import { needAdmin, computePerms, can } from "../lib/permissions";
 import { MODULE_KEYS, type Role } from "../../shared/modules";
@@ -37,6 +40,8 @@ async function assertEmailFree(email: string, exceptId?: string) {
   if (taken) throw new ORPCError("CONFLICT", { message: "That email is already on another account." });
 }
 
+const passwordZ = z.string().min(MIN_PASSWORD, `Passwords need at least ${MIN_PASSWORD} characters.`).max(128);
+
 const levelZ = z.enum(["none", "view", "edit"]);
 const roleZ = z.enum(["admin", "manager", "staff"]);
 const COLORS = ["#D7261E", "#B8924A", "#2F6B57", "#160F3F", "#8C5A3C", "#5E6B7A", "#A23B5C", "#C98A1B"];
@@ -46,7 +51,11 @@ const profileFields = {
   role: roleZ,
   position: z.string().min(1),
   department: z.string().min(1),
-  phone: z.string().nullish(),
+  phone: z
+    .string()
+    .nullish()
+    .transform((p) => (p ? tidyPhone(p) : null))
+    .refine((p) => !p || isValidPhone(p), "That doesn't look like a phone number — e.g. 0412 345 678."),
   hourlyRate: z.number().min(0).optional(),
   employmentType: z.string().optional(),
   startDate: z.string().nullish(),
@@ -84,10 +93,12 @@ export const adminUsers = {
     const uv = await db.select().from(userVenues);
     const ob = await db.select().from(onboardingAssignments);
     const journeys = await db.select().from(onboardingJourneys);
+    const subs = await db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions);
     return rows.map(({ user: u, profiles: p }) => {
       const a = ob.find((o) => o.userId === u.id);
       return {
         id: u.id, name: u.name, email: publicEmail(u.email), ...p,
+        devices: subs.filter((x) => x.userId === u.id).length,
         venueIds: uv.filter((v) => v.userId === u.id).map((v) => v.venueId),
         onboarding: a ? { ...a, journeyName: journeys.find((j) => j.id === a.journeyId)?.name } : null,
       };
@@ -113,9 +124,10 @@ export const adminUsers = {
   }),
 
   create: member
-    .input(z.object({ email: optionalEmail, password: z.string().min(8), ...profileFields }))
+    .input(z.object({ email: optionalEmail, password: passwordZ, requireChange: z.boolean().optional(), ...profileFields }))
     .handler(async ({ context, input }) => {
       needAdmin(context.me);
+      const requireChange = input.requireChange ?? (await getPasswordPolicy()).requireChange;
       const name = tidyName(input.name);
       const login = await assertLoginName(name);
       const id = crypto.randomUUID();
@@ -130,7 +142,7 @@ export const adminUsers = {
           userId: id, role: input.role, position: input.position, department: input.department,
           phone: input.phone ?? null, hourlyRate: input.hourlyRate ?? 30, employmentType: input.employmentType ?? "Casual",
           startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,
-          avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: true,
+          avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: requireChange,
         });
         await setVenues(id, input.venueIds);
         if (input.role === "staff") await setJourney(id, input.journeyId ?? null);
@@ -180,16 +192,42 @@ export const adminUsers = {
       return { ok: true };
     }),
 
+  /** Admin picks any password for one person. Signs them out of other devices. */
   resetPassword: member
-    .input(z.object({ id: z.string(), password: z.string().min(8) }))
+    .input(z.object({ id: z.string(), password: passwordZ, requireChange: z.boolean().default(false) }))
     .handler(async ({ context, input }) => {
       needAdmin(context.me);
-      const ctx = await auth.$context;
-      const hash = await ctx.password.hash(input.password);
-      await ctx.internalAdapter.updatePassword(input.id, hash);
-      await db.update(profiles).set({ mustChangePassword: true }).where(eq(profiles.userId, input.id));
-      await db.delete(session).where(eq(session.userId, input.id));
+      const [exists] = await db.select({ id: user.id }).from(user).where(eq(user.id, input.id));
+      if (!exists) throw new ORPCError("NOT_FOUND", { message: "Account not found." });
+      await setPasswords([input.id], input.password, { requireChange: input.requireChange, signOut: input.id !== context.me.id });
       return { ok: true };
+    }),
+
+  /** One password for a whole group of people (e.g. all staff at a venue). Admin accounts are never touched. */
+  bulkSetPassword: member
+    .input(
+      z.object({
+        password: passwordZ,
+        roles: z.array(z.enum(["manager", "staff"])).min(1),
+        venueId: z.number().nullish(),
+        requireChange: z.boolean().default(false),
+        signOut: z.boolean().default(false),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      needAdmin(context.me);
+      const people = await db
+        .select({ id: profiles.userId })
+        .from(profiles)
+        .where(and(inArray(profiles.role, input.roles), eq(profiles.active, true), ne(profiles.userId, context.me.id)));
+      let ids = people.map((p) => p.id);
+      if (input.venueId) {
+        const at = await db.select({ userId: userVenues.userId }).from(userVenues).where(eq(userVenues.venueId, input.venueId));
+        const set = new Set(at.map((a) => a.userId));
+        ids = ids.filter((id) => set.has(id));
+      }
+      const count = await setPasswords(ids, input.password, { requireChange: input.requireChange, signOut: input.signOut });
+      return { count };
     }),
 
   setActive: member
