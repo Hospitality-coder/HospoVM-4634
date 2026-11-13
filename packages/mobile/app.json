@@ -2,22 +2,12 @@
   "expo": {
     "icon": "./assets/icon.png",
     "android": {
-      "package": "au.com.orientalteahouse.otgroup",
+      "package": "com.appId.runable",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "monochromeImage": "./assets/adaptive-monochrome.png",
-        "backgroundColor": "#15110E"
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true,
-      "permissions": [
-        "android.permission.POST_NOTIFICATIONS",
-        "android.permission.VIBRATE"
-      ],
-      "blockedPermissions": [
-        "android.permission.RECORD_AUDIO",
-        "android.permission.SYSTEM_ALERT_WINDOW"
-      ],
-      "googleServicesFile": "./google-services.json"
+      "edgeToEdgeEnabled": true
     },
     "extra": {
       "apiUrl": "https://orienta-0hjhgp3-preview-4200.runable.site/",
@@ -25,57 +15,27 @@
       "runableAuthIssuer": "https://api.runable.com/api/auth"
     },
     "ios": {
-      "bundleIdentifier": "au.com.orientalteahouse.otgroup",
-      "appleTeamId": "85PK79QTKB",
-      "supportsTablet": false,
-      "config": {
-        "usesNonExemptEncryption": false
-      },
-      "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "OT Group uses the camera only when you choose to take a photo to attach to a form, such as a certificate or stock sheet.",
-        "NSPhotoLibraryUsageDescription": "OT Group opens your photos only when you choose one to attach to a form, such as a certificate or stock sheet."
-      }
+      "bundleIdentifier": "com.appId.runable",
+      "supportsTablet": true
     },
     "splash": {
       "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#15110E"
+      "resizeMode": "cover",
+      "backgroundColor": "#ffffff"
     },
-    "name": "OT Group",
-    "slug": "ot-group",
+    "name": "mobile",
+    "slug": "mobile",
     "version": "1.0.0",
     "scheme": "runable-orienta-0hjhgp3",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "primaryColor": "#D7261E",
-    "backgroundColor": "#F4EEE3",
     "web": {
       "favicon": "./assets/favicon.png",
       "bundler": "metro"
     },
     "plugins": [
-      "expo-router",
-      [
-        "expo-notifications",
-        {
-          "icon": "./assets/notification-icon.png",
-          "color": "#D7261E",
-          "defaultChannel": "chat"
-        }
-      ],
-      "expo-secure-store",
-      "expo-font",
-      [
-        "expo-splash-screen",
-        {
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 160,
-          "resizeMode": "contain",
-          "backgroundColor": "#15110E"
-        }
-      ]
+      "expo-router"
     ]
   }
 }

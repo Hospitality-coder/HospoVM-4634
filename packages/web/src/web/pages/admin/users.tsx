@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing, Phone, Trash2 } from "lucide-react";
-import { useUsers, useUser, useCreateUser, useUpdateUser, useSetPermissions, useResetPassword, useSetActive, useSettings, usePurgeUser } from "@/queries/admin";
+import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing, Phone } from "lucide-react";
+import { useUsers, useUser, useCreateUser, useUpdateUser, useSetPermissions, useResetPassword, useSetActive, useSettings } from "@/queries/admin";
 import { useJourneyOptions } from "@/queries/onboarding";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
@@ -101,7 +101,7 @@ export default function AdminUsers() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[14px] font-semibold">{u.name}</span>
                     <Pill tone={u.role === "admin" ? "ink" : u.role === "manager" ? "gold" : "mute"}>{u.role}</Pill>
-                    {u.deletedByUserAt ? <Pill tone="red">Deleted by user</Pill> : !u.active && <Pill tone="red">Deactivated</Pill>}
+                    {!u.active && <Pill tone="red">Deactivated</Pill>}
                     {u.mustChangePassword && <Pill tone="amber">Must change password</Pill>}
                     {u.devices > 0 && <span title={`Phone alerts on · ${u.devices} device${u.devices === 1 ? "" : "s"}`}><BellRing className="size-3.5 text-jade" aria-label="Phone alerts on" /></span>}
                   </div>
@@ -126,7 +126,7 @@ export default function AdminUsers() {
                   <Button size="sm" variant="ghost" icon={<UserCog className="size-3.5" />} onClick={() => setEdit(u)}>Edit</Button>
                   {u.role !== "admin" && <Button size="sm" variant="ghost" icon={<ShieldCheck className="size-3.5" />} onClick={() => setPerms(u)}>Access</Button>}
                   <Button size="sm" variant="ghost" icon={<KeyRound className="size-3.5" />} onClick={() => setReset(u)} aria-label="Set password" title="Set password" />
-                  {u.deletedByUserAt ? <PurgeButton u={u} /> : <ActiveToggle u={u} />}
+                  <ActiveToggle u={u} />
                 </div>
               </div>
             </Reveal>
@@ -146,24 +146,6 @@ function ActiveToggle({ u }: { u: U }) {
   if (u.id === me.id) return null;
   return (
     <Button size="sm" variant="ghost" loading={m.isPending} icon={u.active ? <UserX className="size-3.5" /> : <UserCheck className="size-3.5" />} onClick={() => m.mutate({ id: u.id, active: !u.active })} aria-label={u.active ? "Deactivate" : "Reactivate"} title={u.active ? "Deactivate" : "Reactivate"} />
-  );
-}
-
-/** Someone deleted their own account in the app; their sign-in and contact details are already gone. */
-function PurgeButton({ u }: { u: U }) {
-  const m = usePurgeUser();
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      loading={m.isPending}
-      icon={<Trash2 className="size-3.5" />}
-      onClick={() => {
-        if (window.confirm(`Remove ${u.name} permanently? Their shifts, training, onboarding and chat history are deleted too. This can't be undone.`)) m.mutate({ id: u.id });
-      }}
-    >
-      Remove permanently
-    </Button>
   );
 }
 

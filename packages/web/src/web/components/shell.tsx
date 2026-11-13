@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Lock, LogOut, Menu, X, ChevronDown, Route as RouteIcon, Building2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -9,7 +9,6 @@ import { signOut } from "@/lib/auth";
 import { NAV, STAFF_LOCKED_PREVIEW, type NavItem } from "@/lib/nav";
 import { Avatar } from "./ui/kit";
 import { PushSync } from "./notifications";
-import { inApp, interceptNativeLinks } from "@/lib/app-mode";
 
 function useVisibleNav() {
   const me = useMe();
@@ -18,7 +17,6 @@ function useVisibleNav() {
     title: g.title,
     items: g.items
       .map((i): (NavItem & { locked?: boolean }) | null => {
-        if (inApp && i.href === "/billing") return null;
         if (i.adminOnly) return me.role === "admin" ? i : null;
         if (!i.module) return i;
         if (enabled[i.module] === false) return null;
@@ -170,24 +168,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** Inside the phone app: no sidebar or top bar — the app has its own header and tabs. */
-function AppShell({ children }: { children: ReactNode }) {
-  useEffect(() => interceptNativeLinks(), []);
-  return (
-    <div className="paper-texture min-h-screen">
-      <main>
-        <div className="mx-auto max-w-[1440px] px-4 pt-4 pb-10">{children}</div>
-      </main>
-    </div>
-  );
-}
-
 export function Shell({ children }: { children: ReactNode }) {
-  if (inApp) return <AppShell>{children}</AppShell>;
-  return <WebShell>{children}</WebShell>;
-}
-
-function WebShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { venue } = useVenue();
   return (

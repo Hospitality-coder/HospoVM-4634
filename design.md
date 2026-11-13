@@ -43,12 +43,3 @@ Venue accent: Oriental Teahouse venues → cinnabar; David's → navy (with red 
 
 ## Motion
 Staggered fade-up on page load (motion, 40ms stagger). Path nodes pop in sequence. No gratuitous hover animation.
-
-## Mobile app (v2.0, "OT Group", packages/mobile)
-- Hybrid: native sign-in, Home, Chat, Announcements, Shifts, Checklists, More/My account; all other modules open the website in a WebView (`app/web.tsx`, `components/site-view.tsx`) already signed in, in "app mode" (no sidebar, no billing).
-- Palette from `constants/theme.ts`: ink #15110E, paper #F4EEE3, card #FFFCF6, line #E0D5C2, cinnabar #D7261E, gold #B8924A, jade #2F6B57, muted #7A6E62.
-- Tab bar: height 60 + max(bottom inset, 8) so labels never clip.
-- No billing anywhere in the app (Apple 3.1.1). Account deletion in-app (More → My account), confirmed with password.
-- Push: Expo push tokens (`device_push_tokens`), dead tokens pruned; Android channel "chat". Android needs `google-services.json` before `android.googleServicesFile` is added.
-- `packages/mobile/jsconfig.json` exists because typescript 7 rc (tsgo) has no JS API, so Metro can't read tsconfig `paths`; jsconfig gives Metro the `@/*` alias. Keep it.
-- App ID `au.com.orientalteahouse.otgroup` (permanent). Store assets and steps: /home/user/store (PUBLISHING.md, listing.md).

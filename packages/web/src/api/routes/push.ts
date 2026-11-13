@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { authed } from "../middleware/auth";
 import { db } from "../database";
-import { devicePushTokens, pushSubscriptions } from "../database/schema";
+import { pushSubscriptions } from "../database/schema";
 import { pushConfigured, sendPush, vapidPublicKey } from "../lib/push";
 
 export const push = {
@@ -27,26 +27,6 @@ export const push = {
 
   unsubscribe: authed.input(z.object({ endpoint: z.string() })).handler(async ({ context, input }) => {
     await db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, context.me.id), eq(pushSubscriptions.endpoint, input.endpoint)));
-    return { ok: true };
-  }),
-
-  /** OT Group phone app: register this phone's Expo push token for the signed-in person. */
-  registerApp: authed
-    .input(z.object({ token: z.string().min(10).max(300), platform: z.enum(["ios", "android"]), device: z.string().max(200).optional() }))
-    .handler(async ({ context, input }) => {
-      await db
-        .insert(devicePushTokens)
-        .values({ userId: context.me.id, token: input.token, platform: input.platform, device: input.device ?? null })
-        .onConflictDoUpdate({
-          target: devicePushTokens.token,
-          set: { userId: context.me.id, platform: input.platform, device: input.device ?? null },
-        });
-      return { ok: true };
-    }),
-
-  /** Called by the app on sign-out so a shared phone stops getting the last person's alerts. */
-  unregisterApp: authed.input(z.object({ token: z.string() })).handler(async ({ context, input }) => {
-    await db.delete(devicePushTokens).where(and(eq(devicePushTokens.userId, context.me.id), eq(devicePushTokens.token, input.token)));
     return { ok: true };
   }),
 

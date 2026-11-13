@@ -1,27 +1,10 @@
 {
   "build": {
-    "production": {
-      "autoIncrement": true
-    },
     "development": {
       "developmentClient": true,
       "distribution": "internal"
     },
-    "preview": {
-      "distribution": "internal"
-    }
-  },
-  "submit": {
-    "production": {
-      "ios": {
-        "ascAppId": "6834252556",
-        "ascApiKeyIssuerId": "2d08e20b-a121-4d1f-add3-731c3e7ddf32",
-        "ascApiKeyPath": "./keys/AuthKey.p8"
-      }
-    }
-  },
-  "cli": {
-    "version": ">= 12.0.0",
-    "appVersionSource": "remote"
+    "preview": {},
+    "production": {}
   }
 }

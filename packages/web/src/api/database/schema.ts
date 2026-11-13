@@ -505,28 +505,3 @@ export const onboardingProgress = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.stepId] })],
 );
-
-/* ───────────── Native app (App Store / Google Play) ───────────── */
-
-/** Expo push tokens — one per phone that has the OT Group app installed and signed in. */
-export const devicePushTokens = sqliteTable("device_push_tokens", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  token: text("token").notNull().unique(),
-  /** ios | android */
-  platform: text("platform").notNull(),
-  device: text("device"),
-  createdAt: ts("created_at").$defaultFn(now),
-  lastUsedAt: ts("last_used_at"),
-});
-
-/** Marker for people who deleted their own account from the app (store requirement). */
-export const accountDeletions = sqliteTable("account_deletions", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  deletedName: text("deleted_name").notNull(),
-  deletedAt: ts("deleted_at").$defaultFn(now),
-});

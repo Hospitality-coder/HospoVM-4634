@@ -3,7 +3,7 @@ import { and, eq, gt, desc, inArray, ne } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { chatGroups, chatMembers, messages, user, profiles, pushSubscriptions, devicePushTokens } from "../database/schema";
+import { chatGroups, chatMembers, messages, user, profiles, pushSubscriptions } from "../database/schema";
 import { need, can, type Me } from "../lib/permissions";
 import { sendPush } from "../lib/push";
 
@@ -102,12 +102,7 @@ export const chat = {
       .innerJoin(profiles, eq(profiles.userId, chatMembers.userId))
       .where(and(eq(chatMembers.groupId, input.groupId), eq(profiles.active, true)));
     const ids = rows.map((r) => r.id);
-    const subs = ids.length
-      ? [
-          ...(await db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions).where(inArray(pushSubscriptions.userId, ids))),
-          ...(await db.select({ userId: devicePushTokens.userId }).from(devicePushTokens).where(inArray(devicePushTokens.userId, ids))),
-        ]
-      : [];
+    const subs = ids.length ? await db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions).where(inArray(pushSubscriptions.userId, ids)) : [];
     return rows
       .map((r) => ({ ...r, alerts: !r.muted && subs.some((s) => s.userId === r.id), me: r.id === context.me.id }))
       .sort((a, b) => a.name.localeCompare(b.name));

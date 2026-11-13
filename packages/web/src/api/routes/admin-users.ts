@@ -5,7 +5,6 @@ import { member } from "../middleware/auth";
 import { db } from "../database";
 import {
   user, account, session, profiles, userVenues, permissions, onboardingAssignments, onboardingProgress, onboardingJourneys, pushSubscriptions,
-  devicePushTokens, accountDeletions,
 } from "../database/schema";
 import { getPasswordPolicy, setPasswords } from "../lib/passwords";
 import { MIN_PASSWORD } from "../../shared/passwords";
@@ -95,15 +94,11 @@ export const adminUsers = {
     const ob = await db.select().from(onboardingAssignments);
     const journeys = await db.select().from(onboardingJourneys);
     const subs = await db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions);
-    const apps = await db.select({ userId: devicePushTokens.userId }).from(devicePushTokens);
-    const deleted = await db.select().from(accountDeletions);
     return rows.map(({ user: u, profiles: p }) => {
-      const del = deleted.find((d) => d.userId === u.id);
       const a = ob.find((o) => o.userId === u.id);
       return {
         id: u.id, name: u.name, email: publicEmail(u.email), ...p,
-        devices: subs.filter((x) => x.userId === u.id).length + apps.filter((x) => x.userId === u.id).length,
-        deletedByUserAt: del?.deletedAt ?? null,
+        devices: subs.filter((x) => x.userId === u.id).length,
         venueIds: uv.filter((v) => v.userId === u.id).map((v) => v.venueId),
         onboarding: a ? { ...a, journeyName: journeys.find((j) => j.id === a.journeyId)?.name } : null,
       };
@@ -244,15 +239,6 @@ export const adminUsers = {
       if (!input.active) await db.delete(session).where(eq(session.userId, input.id));
       return { ok: true };
     }),
-
-  /** Permanently remove someone who deleted their own account from the app (also removes their work history). */
-  purge: member.input(z.object({ id: z.string() })).handler(async ({ context, input }) => {
-    needAdmin(context.me);
-    const [del] = await db.select().from(accountDeletions).where(eq(accountDeletions.userId, input.id));
-    if (!del) throw new ORPCError("BAD_REQUEST", { message: "Only accounts the person deleted themselves can be removed permanently." });
-    await db.delete(user).where(eq(user.id, input.id));
-    return { ok: true };
-  }),
 
   /** Lightweight people list for pickers (chat members, assignments). */
   directory: member.handler(async ({ context }) => {
