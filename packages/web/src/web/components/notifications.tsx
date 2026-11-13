@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { errMsg } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button, Card, Spinner } from "@/components/ui/kit";
+import { inApp } from "@/lib/app-mode";
 
 type DeviceState = { support: PushSupport; perm: NotificationPermission | "unsupported"; endpoint: string | null; ready: boolean };
 
@@ -34,6 +35,10 @@ function useDevice() {
  * device's subscription belongs to whoever is signed in now.
  */
 export function PushSync() {
+  return inApp ? null : <PushSyncInner />;
+}
+
+function PushSyncInner() {
   const status = usePushStatus();
   const save = useSavePushSubscription();
   const { mutate } = save;
@@ -54,7 +59,11 @@ export function PushSync() {
 }
 
 /** Turn notifications on/off for this device, with iPhone + preview-frame guidance. */
-export function NotificationsCard({ className, onDone }: { className?: string; onDone?: () => void }) {
+export function NotificationsCard(props: { className?: string; onDone?: () => void }) {
+  return inApp ? null : <NotificationsCardInner {...props} />;
+}
+
+function NotificationsCardInner({ className, onDone }: { className?: string; onDone?: () => void }) {
   const status = usePushStatus();
   const save = useSavePushSubscription();
   const remove = useRemovePushSubscription();
@@ -166,6 +175,10 @@ const DISMISS_KEY = "otg_push_prompt_dismissed";
 
 /** Dashboard nudge — hides once notifications are on or the user dismisses it. */
 export function NotificationsNudge() {
+  return inApp ? null : <NotificationsNudgeInner />;
+}
+
+function NotificationsNudgeInner() {
   const status = usePushStatus();
   const dev = useDevice();
   const [dismissed, setDismissed] = useState(() => {

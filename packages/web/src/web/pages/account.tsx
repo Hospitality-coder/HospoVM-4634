@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { BellOff, BellRing, MessageCircle, Phone, Smartphone, Trash2, UserRound } from "lucide-react";
-import { useAccount, useRemoveDevice, useSetPhone } from "@/queries/account";
+import { useAccount, useRemoveAppDevice, useRemoveDevice, useSetPhone } from "@/queries/account";
 import { useSetGroupMute } from "@/queries/hub";
 import { currentSubscription, pushSupport } from "@/lib/push";
 import { timeAgo } from "@/lib/format";
@@ -45,7 +45,7 @@ export default function Account() {
               <NotificationsCard />
             </Reveal>
             <Reveal i={3}>
-              <Devices devices={q.data.devices} />
+              <Devices devices={q.data.devices} apps={q.data.apps} />
             </Reveal>
             <Reveal i={4}>
               <ChatAlerts groups={q.data.groups} />
@@ -87,9 +87,11 @@ function PhoneCard({ phone }: { phone: string | null }) {
 }
 
 type Device = NonNullable<ReturnType<typeof useAccount>["data"]>["devices"][number];
+type AppDevice = NonNullable<ReturnType<typeof useAccount>["data"]>["apps"][number];
 
-function Devices({ devices }: { devices: Device[] }) {
+function Devices({ devices, apps }: { devices: Device[]; apps: AppDevice[] }) {
   const remove = useRemoveDevice();
+  const removeApp = useRemoveAppDevice();
   const [here, setHere] = useState<string | null>(null);
   useEffect(() => {
     if (pushSupport() !== "ok") return;
@@ -99,10 +101,23 @@ function Devices({ devices }: { devices: Device[] }) {
     <Card>
       <CardHeader eyebrow="Connected to your account" title="Phones & devices that get alerts" />
       <div className="px-5 pb-5">
-        {devices.length === 0 ? (
+        {devices.length === 0 && apps.length === 0 ? (
           <Empty icon={<Smartphone className="size-5" />} title="No phones connected yet" body="Open this page on your phone and tap “Turn on” above. Each phone or computer you turn on shows up here." />
         ) : (
           <div className="divide-y divide-line/70 rounded-[12px] border border-line">
+            {apps.map((d) => (
+              <div key={`app-${d.id}`} className="flex items-center gap-3 px-3 py-2.5">
+                <span className="grid size-9 place-items-center rounded-full bg-cinnabar/10 text-cinnabar"><Smartphone className="size-4" /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-[13px] font-medium">
+                    {d.device ?? (d.platform === "ios" ? "iPhone" : "Android phone")}
+                    <Pill tone="red" className="!py-0 text-[10.5px]">OT Group app</Pill>
+                  </div>
+                  <div className="text-[11.5px] text-mute">Connected {timeAgo(d.createdAt)}{d.lastUsedAt ? ` · last alert ${timeAgo(d.lastUsedAt)}` : ""}</div>
+                </div>
+                <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} loading={removeApp.isPending && removeApp.variables?.id === d.id} onClick={() => removeApp.mutate({ id: d.id })} aria-label="Disconnect phone" title="Disconnect" />
+              </div>
+            ))}
             {devices.map((d) => (
               <div key={d.id} className="flex items-center gap-3 px-3 py-2.5">
                 <span className="grid size-9 place-items-center rounded-full bg-jade/10 text-jade"><Smartphone className="size-4" /></span>

@@ -1,78 +1,47 @@
 import { Platform } from "react-native";
 
 /**
- * App color tokens. Recolor these to brand the app — every screen and component
- * reads from here via `useColors()` (see `hooks/use-colors.ts`), so changing a
- * value here updates the whole app in both light and dark mode.
- *
- * The token names mirror the web app's design tokens (`packages/web/src/web/styles.css`)
- * so the two platforms share one vocabulary: `background`, `foreground`, `card`,
- * `primary`, `muted`, `border`, etc. Values are plain hex/rgba strings — React
- * Native's StyleSheet does not support CSS color functions like `oklch()`.
+ * OT Group brand tokens — same palette as the website (see design.md):
+ * ink, rice paper, cinnabar, gold and jade. The app is light-only, like the website,
+ * so both schemes share one palette.
  */
-export const Colors = {
-  light: {
-    background: "#FFFFFF",
-    foreground: "#171717",
-    card: "#FFFFFF",
-    cardForeground: "#171717",
-    primary: "#1F1F1F",
-    primaryForeground: "#FAFAFA",
-    secondary: "#F5F5F5",
-    secondaryForeground: "#1F1F1F",
-    muted: "#F5F5F5",
-    mutedForeground: "#737373",
-    accent: "#F5F5F5",
-    accentForeground: "#1F1F1F",
-    border: "#E5E5E5",
-    destructive: "#DC2626",
-    success: "#16A34A",
-    warning: "#D97706",
-  },
-  dark: {
-    background: "#0A0A0A",
-    foreground: "#FAFAFA",
-    card: "#1A1A1A",
-    cardForeground: "#FAFAFA",
-    primary: "#E5E5E5",
-    primaryForeground: "#1F1F1F",
-    secondary: "#262626",
-    secondaryForeground: "#FAFAFA",
-    muted: "#262626",
-    mutedForeground: "#A3A3A3",
-    accent: "#262626",
-    accentForeground: "#FAFAFA",
-    border: "#262626",
-    destructive: "#EF4444",
-    success: "#22C55E",
-    warning: "#F59E0B",
-  },
+const brand = {
+  background: "#F4EEE3", // rice paper
+  foreground: "#15110E", // ink
+  card: "#FFFCF6",
+  cardForeground: "#15110E",
+  primary: "#D7261E", // cinnabar
+  primaryForeground: "#FFFCF6",
+  secondary: "#EBE3D4", // paper-2
+  secondaryForeground: "#15110E",
+  muted: "#EBE3D4",
+  mutedForeground: "#7A6E62",
+  accent: "#B8924A", // gold
+  accentForeground: "#15110E",
+  border: "#E0D5C2",
+  destructive: "#D7261E",
+  success: "#2F6B57", // jade
+  warning: "#C98A1B",
+  ink: "#15110E",
+  ink2: "#231C17",
+  paper: "#F4EEE3",
+  gold: "#B8924A",
+  jade: "#2F6B57",
+  navy: "#160F3F",
 } as const;
+
+export const Colors = { light: brand, dark: brand } as const;
 
 export type ColorScheme = keyof typeof Colors;
 export type ThemeColors = (typeof Colors)[ColorScheme];
 
-/**
- * Platform-appropriate font families. Use for `fontFamily` in styles, or load a
- * custom font with `useFonts` from `expo-font` and reference it here.
- */
-export const Fonts = Platform.select({
-  ios: {
-    sans: "system-ui",
-    serif: "ui-serif",
-    rounded: "ui-rounded",
-    mono: "ui-monospace",
-  },
-  default: {
-    sans: "normal",
-    serif: "serif",
-    rounded: "normal",
-    mono: "monospace",
-  },
-  web: {
-    sans: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-    serif: "Georgia, 'Times New Roman', serif",
-    rounded: "'SF Pro Rounded', 'Hiragino Maru Gothic ProN', sans-serif",
-    mono: "'SF Mono', 'Roboto Mono', monospace",
-  },
-});
+/** Font families loaded in app/_layout.tsx (Poppins body, Cormorant Garamond display). */
+export const Fonts = {
+  sans: "Poppins_400Regular",
+  sansMedium: "Poppins_500Medium",
+  sansSemi: "Poppins_600SemiBold",
+  sansBold: "Poppins_700Bold",
+  display: "CormorantGaramond_600SemiBold",
+  displayBold: "CormorantGaramond_700Bold",
+  mono: Platform.select({ ios: "ui-monospace", default: "monospace" }) as string,
+};

@@ -37,6 +37,9 @@ import AdminUsers from "./pages/admin/users";
 import AdminSettings from "./pages/admin/settings";
 import AdminOnboarding from "./pages/admin/onboarding";
 import AdminIntegrations from "./pages/admin/integrations";
+import Privacy from "./pages/legal/privacy";
+import Support from "./pages/legal/support";
+import DeleteAccountInfo from "./pages/legal/delete-account";
 
 /** Route guard: module must be at least "view" (or admin-only). */
 function guard(Comp: ComponentType, mod?: ModuleKey, adminOnly?: boolean) {
@@ -112,7 +115,15 @@ function Gate() {
 function App() {
   return (
     <Provider>
-      <Gate />
+      {/* Public pages linked from the App Store / Google Play listings — no sign-in needed. */}
+      <Switch>
+        <Route path="/privacy" component={Privacy} />
+        <Route path="/support" component={Support} />
+        <Route path="/delete-account" component={DeleteAccountInfo} />
+        <Route>
+          <Gate />
+        </Route>
+      </Switch>
       <Toaster />
       {/* Do not remove — off by default, activated by parent iframe via postMessage */}
       {import.meta.env.DEV && <AgentFeedback />}

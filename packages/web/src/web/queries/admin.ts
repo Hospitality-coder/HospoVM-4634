@@ -12,6 +12,7 @@ export const useResetPassword = () => useAction(orpc.adminUsers.resetPassword.mu
 export const useBulkSetPassword = () => useAction(orpc.adminUsers.bulkSetPassword.mutationOptions(), keys, false);
 export const useSetPasswordPolicy = () => useAction(orpc.adminSettings.setPasswordPolicy.mutationOptions(), [orpc.adminSettings.key()], "Password settings saved");
 export const useSetActive = () => useAction(orpc.adminUsers.setActive.mutationOptions(), keys, "Account updated");
+export const usePurgeUser = () => useAction(orpc.adminUsers.purge.mutationOptions(), keys, "Removed permanently");
 export const useDirectory = () => useQuery(orpc.adminUsers.directory.queryOptions());
 
 export const useSettings = () => useQuery(orpc.adminSettings.get.queryOptions());

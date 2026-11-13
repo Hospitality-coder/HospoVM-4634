@@ -1,5 +1,6 @@
 import { createAuthClient } from "better-auth/react";
 import { usernameClient } from "better-auth/client/plugins";
+import { inApp, postToApp } from "./app-mode";
 
 const TOKEN_KEY = "otg_bearer";
 
@@ -45,10 +46,17 @@ export async function signIn(fullName: string, password: string) {
 }
 
 export async function signOut() {
+  if (inApp) {
+    // The phone app ends the session itself, after it has stopped this phone's alerts.
+    setToken("");
+    postToApp({ type: "signout" });
+    return;
+  }
   try {
     await authClient.signOut();
   } finally {
     setToken("");
-    window.location.href = "/login";
+    if (inApp) postToApp({ type: "signout" });
+    else window.location.href = "/login";
   }
 }

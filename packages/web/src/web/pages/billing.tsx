@@ -5,6 +5,7 @@ import { useMe } from "@/lib/me";
 import { signOut } from "@/lib/auth";
 import { shortDate } from "@/lib/format";
 import { Button, Card, ErrorNote, Input, Loading, PageHeader, Pill, Reveal } from "@/components/ui/kit";
+import { inApp } from "@/lib/app-mode";
 
 const FEATURES = [
   "All three venues under one login",
@@ -164,7 +165,12 @@ export function Paywall() {
             <LogOut className="size-4" /> Sign out
           </button>
         </div>
-        {me.role === "admin" ? (
+        {inApp ? (
+          <Card className="mx-auto max-w-lg p-10 text-center">
+            <h1 className="font-display text-[32px] font-semibold">The workspace is paused</h1>
+            <p className="mt-2 text-[13.5px] text-mute">OT Group isn't active for your team right now. Please contact your administrator.</p>
+          </Card>
+        ) : me.role === "admin" ? (
           <>
             <div className="mb-2 flex items-center gap-3">
               <span className="eyebrow">Activate the group</span>
