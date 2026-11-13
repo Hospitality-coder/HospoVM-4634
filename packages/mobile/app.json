@@ -1,32 +1,6 @@
 {
   "expo": {
-    "name": "OT Group",
-    "slug": "ot-group",
-    "version": "1.0.0",
-    "scheme": "runable-orienta-0hjhgp3",
-    "orientation": "portrait",
-    "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "icon": "./assets/icon.png",
-    "primaryColor": "#D7261E",
-    "backgroundColor": "#F4EEE3",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#15110E"
-    },
-    "ios": {
-      "bundleIdentifier": "au.com.orientalteahouse.otgroup",
-      "supportsTablet": false,
-      "config": {
-        "usesNonExemptEncryption": false
-      },
-      "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "OT Group uses the camera only when you choose to take a photo to attach to a form, such as a certificate or stock sheet.",
-        "NSPhotoLibraryUsageDescription": "OT Group opens your photos only when you choose one to attach to a form, such as a certificate or stock sheet."
-      }
-    },
     "android": {
       "package": "au.com.orientalteahouse.otgroup",
       "adaptiveIcon": {
@@ -45,6 +19,38 @@
       ],
       "googleServicesFile": "./google-services.json"
     },
+    "extra": {
+      "apiUrl": "https://orienta-0hjhgp3-preview-4200.runable.site/",
+      "applicationId": "orienta-0hjhgp3",
+      "runableAuthIssuer": "https://api.runable.com/api/auth"
+    },
+    "ios": {
+      "bundleIdentifier": "au.com.orientalteahouse.otgroup",
+      "appleTeamId": "85PK79QTKB",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "OT Group uses the camera only when you choose to take a photo to attach to a form, such as a certificate or stock sheet.",
+        "NSPhotoLibraryUsageDescription": "OT Group opens your photos only when you choose one to attach to a form, such as a certificate or stock sheet."
+      }
+    },
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#15110E"
+    },
+    "name": "OT Group",
+    "slug": "ot-group",
+    "version": "1.0.0",
+    "scheme": "runable-orienta-0hjhgp3",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "primaryColor": "#D7261E",
+    "backgroundColor": "#F4EEE3",
     "web": {
       "favicon": "./assets/favicon.png",
       "bundler": "metro"
@@ -70,11 +76,6 @@
           "backgroundColor": "#15110E"
         }
       ]
-    ],
-    "extra": {
-      "apiUrl": "https://orienta-0hjhgp3-preview-4200.runable.site/",
-      "applicationId": "orienta-0hjhgp3",
-      "runableAuthIssuer": "https://api.runable.com/api/auth"
-    }
+    ]
   }
 }
