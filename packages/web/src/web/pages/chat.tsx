@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, BellOff, BellRing, MessageCircle, Pencil, Phone, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { useChatGroups, useMessages, useSendMessage, useSaveGroup, useDeleteGroup, useChatPeople, useSetGroupMute, useGroupMembers } from "@/queries/hub";
 import { NotificationsNudge } from "@/components/notifications";
@@ -31,20 +31,33 @@ export default function Chat() {
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [groupId]);
 
+  // On phones an open chat fills the screen (title hidden), so it stays in view when the phone is rotated.
+  useEffect(() => {
+    if (group && window.innerWidth < 1024) window.scrollTo(0, 0);
+  }, [group?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div>
-      <PageHeader
-        eyebrow="Communication"
-        title="Team Chat"
-        subtitle="Group channels set up by management — shift swaps, service notes, kitchen calls."
-        actions={g.data?.canManage && <Button icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New group</Button>}
-      />
-      <NotificationsNudge />
+      <div className={cn(group && "hidden lg:block")}>
+        <PageHeader
+          eyebrow="Communication"
+          title="Team Chat"
+          subtitle="Group channels set up by management."
+          actions={g.data?.canManage && <Button icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New group</Button>}
+        />
+        <NotificationsNudge />
+      </div>
       {g.isLoading && <Loading />}
       {g.error && <ErrorNote error={g.error} />}
       {g.data && g.data.groups.length === 0 && <Card><Empty icon={<MessageCircle className="size-5" />} title="No groups yet" body="You'll appear here once a manager adds you to a group." /></Card>}
       {g.data && g.data.groups.length > 0 && (
-        <Card className="grid h-[calc(100dvh-230px)] min-h-[460px] overflow-hidden lg:grid-cols-[300px_1fr]">
+        <Card
+          className={cn(
+            "grid grid-cols-[minmax(0,1fr)] overflow-hidden lg:h-[calc(100dvh-230px)] lg:min-h-[460px] lg:grid-cols-[300px_1fr]",
+            // 56px top bar + page padding (24px/32px top and bottom)
+            group ? "h-[calc(100dvh-104px)] sm:h-[calc(100dvh-120px)]" : "h-[calc(100dvh-230px)] min-h-[460px]",
+          )}
+        >
           <div className={cn("flex min-h-0 flex-col border-r border-line", group && "hidden lg:flex")}>
             <div className="scroll-thin flex-1 overflow-y-auto p-2">
               {g.data.groups.map((x) => (
@@ -91,11 +104,20 @@ function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: 
   const files = useAttachments("chat");
   const [recording, setRecording] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const count = m.data?.length ?? 0;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [count]);
+
+  // One line to start; grows with what you type (up to ~5 lines, then scrolls).
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight + 2, 128)}px`;
+  }, [body, recording]);
 
   const canSend = (!!body.trim() || files.count > 0) && !files.busy && !recording;
   const submit = () => {
@@ -107,7 +129,7 @@ function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: 
   };
 
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-col">
       <div className="flex items-center gap-3 border-b border-line px-4 py-3">
         <button onClick={onBack} className="rounded-md p-1 text-mute hover:bg-paper-2 lg:hidden" aria-label="Back"><ArrowLeft className="size-4" /></button>
         <span className="size-2.5 rounded-full" style={{ background: group.color }} />
@@ -173,17 +195,18 @@ function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: 
         {!recording && <AttachButton state={files} className="mb-0.5" />}
         {!recording && (
         <textarea
+          ref={boxRef}
           aria-label="Message"
           value={body}
           onChange={(e) => setBody(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
           rows={1}
           placeholder={`Message ${group.name}`}
-          className="max-h-32 min-h-[40px] min-w-0 flex-1 resize-none rounded-[12px] border border-line bg-white/70 px-3 py-2.5 text-[13.5px] focus:border-gold focus:outline-none"
+          className="h-9 max-h-32 min-w-0 flex-1 resize-none overflow-y-auto rounded-[12px] border border-line bg-white/70 px-3 py-[7px] text-[13.5px] leading-5 focus:border-gold focus:outline-none"
         />
         )}
         <VoiceRecorder state={files} className="mb-0.5" onRecordingChange={setRecording} />
-        {!recording && <Button className="h-10" disabled={!canSend} loading={send.isPending} icon={!send.isPending ? <Send className="size-4" /> : undefined} onClick={submit} aria-label="Send" />}
+        {!recording && <Button className="h-9" disabled={!canSend} loading={send.isPending} icon={!send.isPending ? <Send className="size-4" /> : undefined} onClick={submit} aria-label="Send" />}
         </div>
       </div>
     </div>
