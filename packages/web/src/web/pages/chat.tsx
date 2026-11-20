@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, BellOff, BellRing, MessageCircle, Pencil, Phone, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { useChatGroups, useMessages, useSendMessage, useSaveGroup, useDeleteGroup, useChatPeople, useSetGroupMute, useGroupMembers } from "@/queries/hub";
 import { NotificationsNudge } from "@/components/notifications";
+import { AttachButton, AttachmentTray, AttachmentView, VoiceRecorder, useAttachments } from "@/components/attachments";
 import { telHref } from "../../shared/phone";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -87,6 +88,8 @@ function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: 
   const send = useSendMessage();
   const mute = useSetGroupMute();
   const [body, setBody] = useState("");
+  const files = useAttachments("chat");
+  const [recording, setRecording] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const count = m.data?.length ?? 0;
 
@@ -94,10 +97,13 @@ function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: 
     endRef.current?.scrollIntoView({ block: "end" });
   }, [count]);
 
+  const canSend = (!!body.trim() || files.count > 0) && !files.busy && !recording;
   const submit = () => {
-    const t = body.trim();
-    if (!t) return;
-    send.mutate({ groupId: group.id, body: t }, { onSuccess: () => setBody("") });
+    if (!canSend) return;
+    send.mutate(
+      { groupId: group.id, body: body.trim(), attachments: files.payload },
+      { onSuccess: () => { setBody(""); files.reset(); } },
+    );
   };
 
   return (
@@ -142,16 +148,30 @@ function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: 
                     <span className="text-mute">{timeAgo(msg.createdAt)}</span>
                   </div>
                 )}
-                <div className={cn("inline-block rounded-[14px] px-3.5 py-2 text-left text-[13.5px] leading-snug whitespace-pre-wrap", msg.mine ? "rounded-tr-[4px] bg-ink text-[#f3ebdf]" : "rounded-tl-[4px] border border-line bg-card")}>
-                  {msg.body}
-                </div>
+                {msg.attachments.length > 0 && (
+                  <AttachmentView
+                    items={msg.attachments}
+                    tone={msg.mine ? "dark" : "light"}
+                    maxImageHeight={280}
+                    className={cn("mb-1 inline-block w-[280px] max-w-full rounded-[14px] p-1 text-left", msg.mine ? "bg-ink" : "border border-line bg-card")}
+                  />
+                )}
+                {msg.body && (
+                  <div className={cn("text-left text-[13.5px] leading-snug whitespace-pre-wrap", "inline-block rounded-[14px] px-3.5 py-2", msg.mine ? "rounded-tr-[4px] bg-ink text-[#f3ebdf]" : "rounded-tl-[4px] border border-line bg-card")}>
+                    {msg.body}
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
         <div ref={endRef} />
       </div>
-      <div className="flex items-end gap-2 border-t border-line p-3">
+      <div className="border-t border-line p-3">
+        <AttachmentTray state={files} className="mb-2" />
+        <div className="flex items-end gap-1.5">
+        {!recording && <AttachButton state={files} className="mb-0.5" />}
+        {!recording && (
         <textarea
           aria-label="Message"
           value={body}
@@ -159,9 +179,12 @@ function Conversation({ group, canManage, onBack, onEdit, onMembers }: { group: 
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
           rows={1}
           placeholder={`Message ${group.name}`}
-          className="max-h-32 min-h-[40px] flex-1 resize-none rounded-[12px] border border-line bg-white/70 px-3 py-2.5 text-[13.5px] focus:border-gold focus:outline-none"
+          className="max-h-32 min-h-[40px] min-w-0 flex-1 resize-none rounded-[12px] border border-line bg-white/70 px-3 py-2.5 text-[13.5px] focus:border-gold focus:outline-none"
         />
-        <Button className="h-10" disabled={!body.trim()} loading={send.isPending} icon={!send.isPending ? <Send className="size-4" /> : undefined} onClick={submit} aria-label="Send" />
+        )}
+        <VoiceRecorder state={files} className="mb-0.5" onRecordingChange={setRecording} />
+        {!recording && <Button className="h-10" disabled={!canSend} loading={send.isPending} icon={!send.isPending ? <Send className="size-4" /> : undefined} onClick={submit} aria-label="Send" />}
+        </div>
       </div>
     </div>
   );

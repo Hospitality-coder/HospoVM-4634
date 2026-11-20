@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { BellRing, Eye, Megaphone, Pencil, Pin, Plus, Trash2 } from "lucide-react";
+import { BellRing, Eye, ImagePlus, Megaphone, Pencil, Pin, Plus, Trash2 } from "lucide-react";
+import { AttachButton, AttachmentTray, AttachmentView, VoiceRecorder, useAttachments } from "@/components/attachments";
 import { useAnnouncements, useMarkRead, useReaders, useSaveAnnouncement, useRemoveAnnouncement } from "@/queries/hub";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
@@ -57,7 +58,8 @@ export default function Announcements() {
                 <span className="ml-auto text-[11.5px] text-mute" title={dateTime(a.createdAt)}>{a.author ?? "Management"} · {timeAgo(a.createdAt)}</span>
               </div>
               <h2 className="font-display mb-2 text-[26px] leading-tight font-semibold">{a.title}</h2>
-              <Prose text={a.body} />
+              {a.body && <Prose text={a.body} />}
+              {a.attachments?.length > 0 && <AttachmentView items={a.attachments} className={a.body ? "mt-4" : ""} maxImageHeight={420} />}
               {q.data.canEdit && (
                 <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3">
                   <button onClick={() => setReadersOf(a)} className="flex flex-1 items-center gap-2 text-[12px] text-mute hover:text-ink">
@@ -86,6 +88,9 @@ function AnnModal({ ann, onClose }: { ann: Ann | null; onClose: () => void }) {
   const [body, setBody] = useState(ann?.body ?? "");
   const [venueId, setVenueId] = useState<number>(ann?.venueId ?? (me.role === "admin" ? 0 : (venues[0]?.id ?? 0)));
   const [pinned, setPinned] = useState(ann?.pinned ?? false);
+  const files = useAttachments("announcement", ann?.attachments ?? []);
+  const [recording, setRecording] = useState(false);
+  const canSave = !!title.trim() && (!!body.trim() || files.count > 0) && !files.busy && !files.hasErrors && !recording;
   return (
     <Modal
       open
@@ -97,9 +102,9 @@ function AnnModal({ ann, onClose }: { ann: Ann | null; onClose: () => void }) {
         <>
           {ann && <Button variant="danger" className="mr-auto" icon={<Trash2 className="size-4" />} loading={del.isPending} onClick={() => del.mutate({ id: ann.id }, { onSuccess: onClose })}>Delete</Button>}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={save.isPending} disabled={!title || !body} onClick={() =>
+          <Button loading={save.isPending} disabled={!canSave} onClick={() =>
               save.mutate(
-                { id: ann?.id, title, body, venueId: venueId || null, pinned },
+                { id: ann?.id, title, body, venueId: venueId || null, pinned, attachments: files.payload },
                 {
                   onSuccess: (r) => {
                     if (r.notified) toast(r.notified.devices ? `Posted — notification sent to ${r.notified.devices} device${r.notified.devices === 1 ? "" : "s"}` : "Posted — nobody in this audience has notifications on yet");
@@ -117,6 +122,17 @@ function AnnModal({ ann, onClose }: { ann: Ann | null; onClose: () => void }) {
       <div className="grid gap-4">
         <Field label="Title"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Message" hint="Blank line = new paragraph. “- ” for bullet points."><Textarea value={body} onChange={(e) => setBody(e.target.value)} className="min-h-[180px]" /></Field>
+        <div>
+          <p className="mb-1.5 text-[12px] font-medium text-ink/80">Photos, video &amp; voice note <span className="font-normal text-mute">— up to 6 photos, 1 video and 1 voice note</span></p>
+          <AttachmentTray state={files} className="mb-2" />
+          <div className="flex flex-wrap items-center gap-2">
+            {!recording && <AttachButton state={files} label="Add photos, a video or audio" icon={<ImagePlus className="size-4" />}>Add photos / video</AttachButton>}
+            <VoiceRecorder state={files} onRecordingChange={setRecording} />
+            {!recording && <span className="text-[11.5px] text-mute">Tap the mic to record a voice note</span>}
+          </div>
+          {files.busy && <p className="mt-1.5 text-[11.5px] text-mute">Uploading… you can post once it finishes.</p>}
+          {files.hasErrors && <p className="mt-1.5 text-[11.5px] text-cinnabar">Remove the failed file to continue.</p>}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Audience">
             <Select value={venueId} onChange={(e) => setVenueId(Number(e.target.value))}>

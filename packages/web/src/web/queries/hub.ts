@@ -16,6 +16,11 @@ export const useSaveChannel = () => useAction(orpc.sops.saveChannel.mutationOpti
 export const useDeleteChannel = () => useAction(orpc.sops.deleteChannel.mutationOptions(), [orpc.sops.key()], "Channel deleted");
 export const useSaveDoc = () => useAction(orpc.sops.saveDoc.mutationOptions(), [orpc.sops.key()], "Procedure saved");
 export const useDeleteDoc = () => useAction(orpc.sops.deleteDoc.mutationOptions(), [orpc.sops.key()], "Procedure deleted");
+export const useLocateDoc = (docId: number | null) => useQuery({ ...orpc.sops.locate.queryOptions({ input: { docId: docId ?? 0 } }), enabled: !!docId, retry: false });
+export const useMarkDocSeen = () => useAction(orpc.sops.markSeen.mutationOptions(), [orpc.sops.key()], false);
+export const useSopAudience = (docId: number) => useQuery(orpc.sops.audience.queryOptions({ input: { docId } }));
+export const useSopNotices = (docId: number) => useQuery(orpc.sops.notices.queryOptions({ input: { docId } }));
+export const useNotifyDoc = () => useAction(orpc.sops.notify.mutationOptions(), [orpc.sops.key()], false);
 
 /* Chat */
 export const useChatGroups = () => useQuery(orpc.chat.groups.queryOptions({ refetchInterval: 8000 }));

@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, FileText, Hash, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useSopChannels, useSopDocs, useSaveChannel, useDeleteChannel, useSaveDoc, useDeleteDoc } from "@/queries/hub";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, BellRing, FileText, Hash, Lock, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useSopChannels, useSopDocs, useSaveChannel, useDeleteChannel, useSaveDoc, useDeleteDoc, useLocateDoc, useMarkDocSeen } from "@/queries/hub";
+import { NotifyModal } from "@/components/sop-notify";
+import { toast } from "@/lib/toast";
+import { errMsg } from "@/lib/api";
 import { iconFor, ICON_KEYS } from "@/lib/icons";
 import { shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -17,16 +20,44 @@ export default function Procedures() {
   const [search, setSearch] = useState("");
   const [editCh, setEditCh] = useState<Ch | "new" | null>(null);
   const [editDoc, setEditDoc] = useState<Doc | "new" | null>(null);
+  const [notifyOf, setNotifyOf] = useState<Doc | null>(null);
   const docs = useSopDocs(channelId);
+  const seen = useMarkDocSeen();
+
+  // Notification links open /procedures?doc=<id> straight on the procedure.
+  const [linkDoc] = useState(() => Number(new URLSearchParams(window.location.search).get("doc")) || null);
+  const located = useLocateDoc(linkDoc);
+  useEffect(() => {
+    if (located.data) {
+      setChannelId(located.data.channelId);
+      setDocId(located.data.docId);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    if (located.error) {
+      toast(errMsg(located.error), "err");
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [located.data, located.error]);
 
   useEffect(() => {
+    // A link that resolves picks the channel itself (effect above), so only fall back when it fails.
+    if (linkDoc && !located.error) return;
     if (channelId == null && ch.data?.channels.length && window.innerWidth >= 1024) setChannelId(ch.data.channels[0].id);
-  }, [ch.data, channelId]);
+  }, [ch.data, channelId, linkDoc, located.error]);
 
   const channel = ch.data?.channels.find((c) => c.id === channelId) ?? null;
   const list = useMemo(() => (docs.data ?? []).filter((d) => !search || `${d.title} ${d.body}`.toLowerCase().includes(search.toLowerCase())), [docs.data, search]);
   const doc = docs.data?.find((d) => d.id === docId) ?? null;
   const canEdit = !!ch.data?.canEdit;
+
+  // Opening a procedure clears its "New" badge.
+  const seenRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (doc?.isNew && seenRef.current !== doc.id) {
+      seenRef.current = doc.id;
+      seen.mutate({ docId: doc.id });
+    }
+  }, [doc, seen]);
 
   return (
     <div>
@@ -52,6 +83,7 @@ export default function Procedures() {
                   <Icon className={cn("size-4 shrink-0", c.id === channelId ? "text-gold" : "text-mute")} />
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{c.name}</span>
                   {c.managersOnly && <Lock className="size-3 opacity-60" />}
+                  {c.unread > 0 && <span className="rounded-full bg-cinnabar px-1.5 text-[10.5px] font-semibold text-white tnum" title={`${c.unread} new`}>{c.unread} new</span>}
                   <span className="text-[11px] opacity-60">{c.docs}</span>
                 </button>
               );
@@ -81,10 +113,16 @@ export default function Procedures() {
                   <button onClick={() => setDocId(null)} className="mb-3 flex items-center gap-1 text-[12px] text-mute hover:text-ink"><ArrowLeft className="size-3.5" /> All in #{channel.name}</button>
                   <div className="mb-4 flex items-start justify-between gap-3">
                     <div>
+                      {doc.isNew && <Pill tone="red" className="mb-1.5">New for you</Pill>}
                       <h3 className="font-display text-[30px] leading-tight font-semibold">{doc.title}</h3>
                       <div className="mt-1 text-[12px] text-mute">Updated {shortDate(doc.updatedAt)}{doc.author ? ` by ${doc.author}` : ""}</div>
                     </div>
-                    {canEdit && <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={() => setEditDoc(doc)}>Edit</Button>}
+                    {canEdit && (
+                      <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                        <Button size="sm" icon={<BellRing className="size-3.5" />} onClick={() => setNotifyOf(doc)}>Notify staff</Button>
+                        <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={() => setEditDoc(doc)}>Edit</Button>
+                      </div>
+                    )}
                   </div>
                   <Prose text={doc.body} />
                 </Card>
@@ -104,8 +142,11 @@ export default function Procedures() {
                           <Card className="h-full p-4 transition hover:border-gold/60">
                             <div className="flex items-start gap-3">
                               <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gold-soft text-[#7d5f26]"><FileText className="size-4" /></span>
-                              <div className="min-w-0">
-                                <div className="text-[14px] font-semibold">{d.title}</div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start gap-2 text-[14px] font-semibold">
+                                  <span className="min-w-0 flex-1">{d.title}</span>
+                                  {d.isNew && <Pill tone="red" className="shrink-0">New</Pill>}
+                                </div>
                                 <p className="mt-1 line-clamp-2 text-[12px] text-mute">{d.body.replace(/\n+/g, " ")}</p>
                                 <div className="mt-2 text-[11px] text-mute/80">Updated {shortDate(d.updatedAt)}</div>
                               </div>
@@ -122,6 +163,7 @@ export default function Procedures() {
         </div>
       )}
       {editCh && <ChannelModal ch={editCh === "new" ? null : editCh} onClose={() => setEditCh(null)} onDeleted={() => setChannelId(null)} />}
+      {notifyOf && <NotifyModal doc={notifyOf} onClose={() => setNotifyOf(null)} />}
       {editDoc && channelId && <DocModal doc={editDoc === "new" ? null : editDoc} channelId={channelId} onClose={() => setEditDoc(null)} onDeleted={() => setDocId(null)} />}
     </div>
   );

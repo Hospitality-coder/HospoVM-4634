@@ -15,3 +15,4 @@ export const useMatrix = (venueId: number | null) => useQuery(orpc.training.matr
 export const useCerts = (venueId: number | null) => useQuery(orpc.training.certs.queryOptions({ input: { venueId } }));
 export const useSaveCert = () => useAction(orpc.training.saveCert.mutationOptions(), keys, "Certificate saved");
 export const useDeleteCert = () => useAction(orpc.training.deleteCert.mutationOptions(), keys, "Certificate removed");
+export const useSubmitMyCert = () => useAction(orpc.training.submitMine.mutationOptions(), keys, "Sent to your manager for verification");

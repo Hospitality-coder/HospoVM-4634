@@ -6,6 +6,15 @@ import { db } from "../database";
 import { chatGroups, chatMembers, messages, user, profiles, pushSubscriptions } from "../database/schema";
 import { need, can, type Me } from "../lib/permissions";
 import { sendPush } from "../lib/push";
+import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttachments, kindOf, type Kind } from "../lib/attachments";
+
+/** "a photo" / "3 photos" / "a video" / "a voice message" */
+function describeFiles(kinds: Kind[]) {
+  if (!kinds.length) return "";
+  if (kinds[0] === "video") return "a video";
+  if (kinds[0] === "audio") return "a voice message";
+  return kinds.length === 1 ? "a photo" : `${kinds.length} photos`;
+}
 
 async function assertMember(me: Me, groupId: number) {
   if (me.role === "admin") return;
@@ -13,7 +22,7 @@ async function assertMember(me: Me, groupId: number) {
   if (!m) throw new ORPCError("FORBIDDEN", { message: "You're not in this group." });
 }
 
-async function notifyGroup(groupId: number, sender: Me, body: string) {
+async function notifyGroup(groupId: number, sender: Me, body: string, kinds: Kind[] = []) {
   const [g] = await db.select({ name: chatGroups.name }).from(chatGroups).where(eq(chatGroups.id, groupId));
   if (!g) return;
   const rows = await db
@@ -24,7 +33,14 @@ async function notifyGroup(groupId: number, sender: Me, body: string) {
   if (!rows.length) return;
   await sendPush(
     rows.map((r) => r.userId),
-    { title: g.name, body: `${sender.name.split(" ")[0]}: ${body}`, url: `/chat?g=${groupId}`, tag: `chat-${groupId}` },
+    {
+      title: g.name,
+      body: body
+        ? `${sender.name.split(" ")[0]}: ${body}${kinds.length ? ` (${kinds[0] === "image" ? "photo" : kinds[0] === "video" ? "video" : "voice message"})` : ""}`
+        : `${sender.name.split(" ")[0]} sent ${describeFiles(kinds)}`,
+      url: `/chat?g=${groupId}`,
+      tag: `chat-${groupId}`,
+    },
   );
 }
 
@@ -38,10 +54,14 @@ export const chat = {
     const out = [];
     for (const g of mine) {
       const [last] = await db
-        .select({ body: messages.body, createdAt: messages.createdAt, name: user.name })
+        .select({ id: messages.id, body: messages.body, createdAt: messages.createdAt, name: user.name })
         .from(messages).innerJoin(user, eq(user.id, messages.userId))
         .where(eq(messages.groupId, g.id)).orderBy(desc(messages.id)).limit(1);
       const gm = mem.filter((m) => m.groupId === g.id);
+      if (last && !last.body) {
+        const files = (await loadAttachments("message", [last.id])).get(last.id) ?? [];
+        last.body = files.length ? describeFiles(files.map((f) => f.kind)).replace(/^a /, "").replace(/^./, (c) => c.toUpperCase()) : "";
+      }
       out.push({
         ...g,
         members: gm.map((m) => m.userId),
@@ -67,17 +87,28 @@ export const chat = {
         .select({ m: messages, name: user.name, avatarColor: profiles.avatarColor, position: profiles.position })
         .from(messages).innerJoin(user, eq(user.id, messages.userId)).innerJoin(profiles, eq(profiles.userId, messages.userId))
         .where(and(...conds)).orderBy(desc(messages.id)).limit(200);
-      return rows.reverse().map((r) => ({ ...r.m, name: r.name, avatarColor: r.avatarColor, position: r.position, mine: r.m.userId === context.me.id }));
+      const files = await loadAttachments("message", rows.map((r) => r.m.id));
+      return rows.reverse().map((r) => ({
+        ...r.m, name: r.name, avatarColor: r.avatarColor, position: r.position, mine: r.m.userId === context.me.id,
+        attachments: files.get(r.m.id) ?? [],
+      }));
     }),
 
-  send: member.input(z.object({ groupId: z.number(), body: z.string().min(1).max(4000) })).handler(async ({ context, input }) => {
-    need(context.me, "chat", "view");
-    await assertMember(context.me, input.groupId);
-    const [row] = await db.insert(messages).values({ groupId: input.groupId, userId: context.me.id, body: input.body.trim() }).returning();
-    // Phone alert for everyone else in the group who hasn't muted it. Fire-and-forget so sending stays instant.
-    notifyGroup(input.groupId, context.me, row.body).catch((e) => console.error("[chat] push failed", e));
-    return row;
-  }),
+  send: member
+    .input(z.object({ groupId: z.number(), body: z.string().max(4000).default(""), attachments: z.array(attachmentInput).max(8).default([]) }))
+    .handler(async ({ context, input }) => {
+      need(context.me, "chat", "view");
+      await assertMember(context.me, input.groupId);
+      const body = input.body.trim();
+      if (!body && !input.attachments.length) throw new ORPCError("BAD_REQUEST", { message: "Type a message or attach something." });
+      await validate(context.me, "message", input.attachments);
+      const [row] = await db.insert(messages).values({ groupId: input.groupId, userId: context.me.id, body }).returning();
+      if (input.attachments.length) await setAttachments(context.me, "message", row.id, input.attachments);
+      const kinds = input.attachments.map((a) => kindOf(a.mime) as Kind);
+      // Phone alert for everyone else in the group who hasn't muted it. Fire-and-forget so sending stays instant.
+      notifyGroup(input.groupId, context.me, row.body, kinds).catch((e) => console.error("[chat] push failed", e));
+      return row;
+    }),
 
   /** Turn phone alerts for one group on/off for the caller. */
   setMute: member.input(z.object({ groupId: z.number(), muted: z.boolean() })).handler(async ({ context, input }) => {
@@ -129,6 +160,8 @@ export const chat = {
 
   deleteGroup: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     need(context.me, "chat", "edit");
+    const ids = (await db.select({ id: messages.id }).from(messages).where(eq(messages.groupId, input.id))).map((m) => m.id);
+    await deleteAttachments("message", ids);
     await db.delete(chatGroups).where(eq(chatGroups.id, input.id));
     return { ok: true };
   }),

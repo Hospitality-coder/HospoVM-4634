@@ -6,6 +6,38 @@ import { db } from "../database";
 import { courses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingAssignments, onboardingSteps } from "../database/schema";
 import { need, can, type Me } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
+import { sendPush } from "../lib/push";
+import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttachments, attachmentKeys } from "../lib/attachments";
+import { computePerms } from "../lib/permissions";
+import type { Role } from "../../shared/modules";
+
+/** Managers may only manage certificates for people at their venues (admins: everyone). */
+async function assertCertPerson(me: Me, userId: string) {
+  if (me.role === "admin" || userId === me.id) return;
+  const uv = await db.select().from(userVenues).where(eq(userVenues.userId, userId));
+  if (!uv.some((v) => me.venueIds.includes(v.venueId))) throw new ORPCError("FORBIDDEN", { message: "That person isn't at your venue." });
+}
+
+/** Push to managers/admins who can verify certificates at the submitter's venues. */
+async function notifyVerifiers(submitter: Me, type: string) {
+  const people = await db.select().from(profiles).where(eq(profiles.active, true));
+  const uv = await db.select().from(userVenues);
+  const ids: string[] = [];
+  for (const p of people) {
+    if (p.userId === submitter.id || p.role === "staff") continue;
+    const shares = p.role === "admin" || uv.some((u) => u.userId === p.userId && submitter.venueIds.includes(u.venueId));
+    if (!shares) continue;
+    const perms = await computePerms(p.userId, p.role as Role, false);
+    if (perms.compliance === "edit") ids.push(p.userId);
+  }
+  if (!ids.length) return;
+  await sendPush(ids, {
+    title: "Certificate to verify",
+    body: `${submitter.name} uploaded ${/^[aeiou]/i.test(type) ? "an" : "a"} ${type} certificate. Please verify.`,
+    url: "/compliance?f=verify",
+    tag: `cert-verify-${submitter.id}`,
+  });
+}
 
 /** Training view access, or the course is a step in the user's onboarding journey. */
 async function needCourse(me: Me, courseId: number) {
@@ -169,39 +201,125 @@ export const training = {
     const soon = addDays(today(), 30);
     const t = today();
     let rows;
+    const sel = { c: certifications, name: user.name, avatarColor: profiles.avatarColor };
     if (can(me, "compliance", "edit")) {
       const vids = input.venueId ? [input.venueId] : me.venueIds;
       const uv = await db.select().from(userVenues).where(inArray(userVenues.venueId, vids.length ? vids : [-1]));
       const ids = [...new Set(uv.map((v) => v.userId))];
       rows = ids.length
-        ? await db.select({ c: certifications, name: user.name, avatarColor: profiles.avatarColor }).from(certifications).innerJoin(user, eq(user.id, certifications.userId)).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(certifications.userId, ids))
+        ? await db.select(sel).from(certifications).innerJoin(user, eq(user.id, certifications.userId)).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(certifications.userId, ids))
         : [];
     } else {
-      rows = await db.select({ c: certifications, name: user.name, avatarColor: profiles.avatarColor }).from(certifications).innerJoin(user, eq(user.id, certifications.userId)).innerJoin(profiles, eq(profiles.userId, user.id)).where(eq(certifications.userId, me.id));
+      rows = await db.select(sel).from(certifications).innerJoin(user, eq(user.id, certifications.userId)).innerJoin(profiles, eq(profiles.userId, user.id)).where(eq(certifications.userId, me.id));
     }
+    const files = await loadAttachments("cert", rows.map((r) => r.c.id));
+    const actorIds = [...new Set(rows.flatMap((r) => [r.c.submittedBy, r.c.verifiedBy]).filter(Boolean) as string[])];
+    const actors = actorIds.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, actorIds)) : [];
+    const nameOf = (id: string | null) => (id ? actors.find((a) => a.id === id)?.name ?? null : null);
     return {
       canEdit: can(me, "compliance", "edit"),
+      meId: me.id,
       certs: rows.map((r) => ({
         ...r.c, name: r.name, avatarColor: r.avatarColor,
+        attachments: files.get(r.c.id) ?? [],
+        submittedByName: nameOf(r.c.submittedBy),
+        verifiedByName: nameOf(r.c.verifiedBy),
+        selfSubmitted: !!r.c.submittedBy && r.c.submittedBy === r.c.userId,
         state: !r.c.expiresAt ? "valid" : r.c.expiresAt < t ? "expired" : r.c.expiresAt <= soon ? "expiring" : "valid",
       })),
     };
   }),
 
+  /** Managers/admins: add or edit anyone's certificate (in their venues). */
   saveCert: member
-    .input(z.object({ id: z.number().optional(), userId: z.string(), type: z.string().min(1), number: z.string().nullish(), issuedAt: z.string().nullish(), expiresAt: z.string().nullish(), verified: z.boolean() }))
+    .input(z.object({
+      id: z.number().optional(), userId: z.string(), type: z.string().min(1), number: z.string().nullish(), issuedAt: z.string().nullish(), expiresAt: z.string().nullish(), verified: z.boolean(),
+      attachments: z.array(attachmentInput).max(3).optional(),
+    }))
     .handler(async ({ context, input }) => {
-      need(context.me, "compliance", "edit");
-      const { id, ...rest } = input;
+      const me = context.me;
+      need(me, "compliance", "edit");
+      await assertCertPerson(me, input.userId);
+      const { id, attachments: files, ...rest } = input;
       const vals = { ...rest, number: rest.number || null, issuedAt: rest.issuedAt || null, expiresAt: rest.expiresAt || null };
-      if (id) await db.update(certifications).set(vals).where(eq(certifications.id, id));
-      else await db.insert(certifications).values(vals);
-      return { ok: true };
+      if (files) await validate(me, "cert", files, id ? await attachmentKeys("cert", id) : []);
+      let certId = id;
+      if (id) {
+        const [before] = await db.select().from(certifications).where(eq(certifications.id, id));
+        if (!before) throw new ORPCError("NOT_FOUND");
+        await assertCertPerson(me, before.userId);
+        const verifiedChange = vals.verified && !before.verified ? { verifiedBy: me.id, verifiedAt: new Date() } : !vals.verified ? { verifiedBy: null, verifiedAt: null } : {};
+        await db.update(certifications).set({ ...vals, ...verifiedChange }).where(eq(certifications.id, id));
+        if (vals.verified && !before.verified && before.userId !== me.id) {
+          sendPush([before.userId], { title: "Certificate verified", body: `${me.name.split(" ")[0]} verified your ${vals.type}.`, url: "/compliance", tag: `cert-${id}` })
+            .catch((e) => console.error("[compliance] push failed", e));
+        }
+      } else {
+        const [row] = await db.insert(certifications).values({
+          ...vals, submittedBy: me.id, submittedAt: new Date(),
+          ...(vals.verified ? { verifiedBy: me.id, verifiedAt: new Date() } : {}),
+        }).returning();
+        certId = row.id;
+      }
+      if (files && certId) await setAttachments(me, "cert", certId, files);
+      return { ok: true, id: certId };
     }),
 
+  /** Anyone: add or update their own certificate. Always goes back to "awaiting verification". */
+  submitMine: member
+    .input(z.object({
+      id: z.number().optional(), type: z.string().min(1).max(80), number: z.string().max(80).nullish(), issuedAt: z.string().nullish(), expiresAt: z.string().nullish(),
+      attachments: z.array(attachmentInput).max(3).default([]),
+    }))
+    .handler(async ({ context, input }) => {
+      const me = context.me;
+      need(me, "compliance", "view");
+      const { id, attachments: files, ...rest } = input;
+      const vals = { ...rest, number: rest.number || null, issuedAt: rest.issuedAt || null, expiresAt: rest.expiresAt || null };
+      let certId = id;
+      if (id) {
+        const [before] = await db.select().from(certifications).where(eq(certifications.id, id));
+        if (!before || before.userId !== me.id) throw new ORPCError("FORBIDDEN", { message: "You can only edit your own certificates." });
+      }
+      if (!files.length) throw new ORPCError("BAD_REQUEST", { message: "Add a photo or PDF of the certificate so a manager can check it." });
+      await validate(me, "cert", files, id ? await attachmentKeys("cert", id) : []);
+      const pending = { verified: false, verifiedBy: null, verifiedAt: null, submittedBy: me.id, submittedAt: new Date() };
+      if (id) await db.update(certifications).set({ ...vals, ...pending }).where(eq(certifications.id, id));
+      else certId = (await db.insert(certifications).values({ ...vals, userId: me.id, ...pending }).returning())[0].id;
+      await setAttachments(me, "cert", certId as number, files);
+      notifyVerifiers(me, vals.type).catch((e) => console.error("[compliance] push failed", e));
+      return { ok: true, id: certId };
+    }),
+
+  /** Managers: mark a certificate verified (or not) after checking the file. */
+  verifyCert: member.input(z.object({ id: z.number(), verified: z.boolean() })).handler(async ({ context, input }) => {
+    const me = context.me;
+    need(me, "compliance", "edit");
+    const [c] = await db.select().from(certifications).where(eq(certifications.id, input.id));
+    if (!c) throw new ORPCError("NOT_FOUND");
+    await assertCertPerson(me, c.userId);
+    await db.update(certifications)
+      .set(input.verified ? { verified: true, verifiedBy: me.id, verifiedAt: new Date() } : { verified: false, verifiedBy: null, verifiedAt: null })
+      .where(eq(certifications.id, input.id));
+    if (input.verified && c.userId !== me.id) {
+      sendPush([c.userId], { title: "Certificate verified", body: `${me.name.split(" ")[0]} verified your ${c.type}.`, url: "/compliance", tag: `cert-${c.id}` })
+        .catch((e) => console.error("[compliance] push failed", e));
+    }
+    return { ok: true };
+  }),
+
   deleteCert: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
-    need(context.me, "compliance", "edit");
-    await db.delete(certifications).where(and(eq(certifications.id, input.id)));
+    const me = context.me;
+    const [c] = await db.select().from(certifications).where(eq(certifications.id, input.id));
+    if (!c) return { ok: true };
+    // Staff may remove their own certificate while it's still awaiting verification.
+    const ownPending = c.userId === me.id && !c.verified;
+    if (!ownPending) {
+      need(me, "compliance", "edit");
+      await assertCertPerson(me, c.userId);
+    }
+    await deleteAttachments("cert", [input.id]);
+    await db.delete(certifications).where(eq(certifications.id, input.id));
     return { ok: true };
   }),
 };

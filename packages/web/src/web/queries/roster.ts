@@ -10,3 +10,6 @@ export const useUpdateShift = () => useAction(orpc.roster.update.mutationOptions
 export const useRemoveShift = () => useAction(orpc.roster.remove.mutationOptions(), keys, "Shift removed");
 export const usePublishWeek = () => useAction(orpc.roster.publish.mutationOptions(), keys, "Roster published");
 export const useCopyWeek = () => useAction(orpc.roster.copyPrevious.mutationOptions(), keys, "Copied last week");
+export const useImportTemplate = () => useAction(orpc.roster.importTemplate.mutationOptions(), [], false);
+export const useImportParse = () => useAction(orpc.roster.importParse.mutationOptions(), [], false);
+export const useImportApply = () => useAction(orpc.roster.importApply.mutationOptions(), keys, false);

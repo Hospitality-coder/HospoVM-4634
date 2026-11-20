@@ -7,6 +7,7 @@ import { billing } from "./routes/billing";
 import { adminUsers } from "./routes/admin-users";
 import { adminSettings } from "./routes/admin-settings";
 import { roster } from "./routes/roster";
+import { rosterImport } from "./routes/roster-import";
 import { staff } from "./routes/staff";
 import { inventory } from "./routes/inventory";
 import { training } from "./routes/training";
@@ -21,6 +22,7 @@ import { checklists } from "./routes/checklists";
 import { events } from "./routes/events";
 import { push } from "./routes/push";
 import { account } from "./routes/account";
+import { upload } from "./routes/upload";
 
 // API features are oRPC procedures, one file per feature in ./routes/.
 export const router = {
@@ -29,7 +31,7 @@ export const router = {
   billing,
   adminUsers,
   adminSettings,
-  roster,
+  roster: { ...roster, ...rosterImport },
   staff,
   inventory,
   training,
@@ -44,6 +46,7 @@ export const router = {
   events,
   push,
   account,
+  upload,
 };
 
 export type AppRouter = typeof router;

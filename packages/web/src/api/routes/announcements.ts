@@ -6,6 +6,8 @@ import { announcements as ann, announcementReads, user, userVenues, profiles, ve
 import { need, can, computePerms } from "../lib/permissions";
 import { sendPush } from "../lib/push";
 import type { Role } from "../../shared/modules";
+import { ORPCError } from "@orpc/server";
+import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttachments, attachmentKeys, kindOf } from "../lib/attachments";
 
 /** Active people who can see an announcement for this venue (null = whole group). */
 async function audienceFor(venueId: number | null, excludeId: string) {
@@ -38,6 +40,7 @@ export const announcements = {
     const visible = rows.filter((r) => !r.a.venueId || me.venueIds.includes(r.a.venueId));
     const reads = await db.select().from(announcementReads);
     const uv = editor ? await db.select().from(userVenues) : [];
+    const files = await loadAttachments("announcement", visible.map((r) => r.a.id));
     const activeIds = editor ? new Set((await db.select().from(profiles).where(eq(profiles.active, true))).map((p) => p.userId)) : new Set<string>();
     return {
       canEdit: editor,
@@ -50,6 +53,7 @@ export const announcements = {
             : null;
           return {
             ...r.a, author: r.author,
+            attachments: files.get(r.a.id) ?? [],
             read: rr.some((x) => x.userId === me.id),
             readCount: editor ? rr.length : null,
             audience,
@@ -80,24 +84,34 @@ export const announcements = {
   }),
 
   save: member
-    .input(z.object({ id: z.number().optional(), title: z.string().min(1), body: z.string().min(1), venueId: z.number().nullish(), pinned: z.boolean().default(false) }))
+    .input(z.object({
+      id: z.number().optional(), title: z.string().min(1), body: z.string().default(""), venueId: z.number().nullish(), pinned: z.boolean().default(false),
+      attachments: z.array(attachmentInput).max(8).default([]),
+    }))
     .handler(async ({ context, input }) => {
       need(context.me, "announcements", "edit");
-      const { id, ...rest } = input;
+      const { id, attachments: files, ...rest } = input;
+      rest.body = rest.body.trim();
+      if (!rest.body && !files.length) throw new ORPCError("BAD_REQUEST", { message: "Write a message or attach something." });
+      await validate(context.me, "announcement", files, id ? await attachmentKeys("announcement", id) : []);
       const data = { ...rest, venueId: rest.venueId ?? null };
       if (data.venueId && !context.me.venueIds.includes(data.venueId)) data.venueId = null;
       if (context.me.role !== "admin" && !data.venueId) data.venueId = context.me.venueIds[0] ?? null;
       if (id) {
         await db.update(ann).set(data).where(eq(ann.id, id));
+        await setAttachments(context.me, "announcement", id, files);
         return { ok: true, notified: null };
       }
       const [row] = await db.insert(ann).values({ ...data, authorId: context.me.id }).returning();
+      if (files.length) await setAttachments(context.me, "announcement", row.id, files);
+      const kinds = files.map((f) => kindOf(f.mime));
+      const tag = kinds.includes("image") ? " (photo)" : kinds.includes("video") ? " (video)" : kinds.includes("audio") ? " (voice note)" : "";
       // Every new announcement goes out as a phone notification to its audience.
       const people = await audienceFor(row.venueId, context.me.id);
       const [v] = row.venueId ? await db.select({ name: venues.shortName }).from(venues).where(eq(venues.id, row.venueId)) : [];
       const res = await sendPush(people, {
         title: `${row.pinned ? "Pinned · " : ""}${row.title}`,
-        body: `${v ? `${v.name} · ` : ""}${row.body}`,
+        body: `${v ? `${v.name} · ` : ""}${row.body || "New announcement"}${tag}`,
         url: `/announcements#a${row.id}`,
         tag: `announcement-${row.id}`,
       });
@@ -106,6 +120,7 @@ export const announcements = {
 
   remove: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     need(context.me, "announcements", "edit");
+    await deleteAttachments("announcement", [input.id]);
     await db.delete(ann).where(eq(ann.id, input.id));
     return { ok: true };
   }),

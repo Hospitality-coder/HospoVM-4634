@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, Plus, Send, Trash2, CalendarDays } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Plus, Send, Trash2, CalendarDays, FileSpreadsheet } from "lucide-react";
 import { useCopyWeek, useCreateShift, useMyShifts, usePublishWeek, useRemoveShift, useRosterWeek, useUpdateShift } from "@/queries/roster";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
@@ -7,6 +7,7 @@ import { addDays, aud, dayLabel, num, todayISO, weekStart } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Avatar, Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Textarea } from "@/components/ui/kit";
 import { VenueTabs } from "@/components/venue-tabs";
+import { RosterImportModal } from "@/components/roster-import";
 
 const STATIONS = ["Floor", "Bar", "Host", "Wok", "Dim Sum", "Prep", "Dish", "Manager", "Tea Bar"];
 const STATION_TINT: Record<string, string> = {
@@ -19,7 +20,8 @@ type Draft = { id?: number; userId: string; date: string; start: string; end: st
 
 export default function Roster() {
   const me = useMe();
-  const { firstVenueId } = useVenue();
+  const { firstVenueId, venues } = useVenue();
+  const [importing, setImporting] = useState(false);
   const [ws, setWs] = useState(weekStart(todayISO()));
   const q = useRosterWeek(firstVenueId, ws);
   const publish = usePublishWeek();
@@ -49,6 +51,9 @@ export default function Roster() {
             </div>
             {q.data?.canEdit && (
               <>
+                <Button variant="secondary" icon={<FileSpreadsheet className="size-4" />} onClick={() => setImporting(true)}>
+                  Import
+                </Button>
                 <Button variant="secondary" icon={<Copy className="size-4" />} loading={copy.isPending} onClick={() => confirm("Replace this week with a copy of last week?") && copy.mutate({ venueId: firstVenueId, weekStart: ws })}>
                   Copy last week
                 </Button>
@@ -129,6 +134,14 @@ export default function Roster() {
             {q.data.staff.length === 0 && <Empty title="No team assigned to this venue" />}
           </Card>
         </Reveal>
+      )}
+      {importing && (
+        <RosterImportModal
+          venueId={firstVenueId}
+          venueName={venues.find((v) => v.id === firstVenueId)?.name ?? "this venue"}
+          onClose={() => setImporting(false)}
+          onDone={setWs}
+        />
       )}
       {draft && <ShiftModal draft={draft} onClose={() => setDraft(null)} staff={q.data?.staff ?? []} />}
     </div>

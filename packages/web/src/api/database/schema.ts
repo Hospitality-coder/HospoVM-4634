@@ -270,6 +270,11 @@ export const certifications = sqliteTable("certifications", {
   issuedAt: text("issued_at"),
   expiresAt: text("expires_at"),
   verified: integer("verified", { mode: "boolean" }).notNull().default(false),
+  /** Who added the record (staff self-submissions show here). */
+  submittedBy: text("submitted_by"),
+  submittedAt: ts("submitted_at"),
+  verifiedBy: text("verified_by"),
+  verifiedAt: ts("verified_at"),
 });
 
 /* ───────────── Communication ───────────── */
@@ -367,6 +372,59 @@ export const messages = sqliteTable("messages", {
   body: text("body").notNull(),
   createdAt: ts("created_at").$defaultFn(now),
 });
+
+/* ───────────── Attachments (chat, announcements, certificates) ───────────── */
+
+/** ownerType: message | announcement | cert · kind: image | video | audio | pdf */
+export const attachments = sqliteTable("attachments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerType: text("owner_type").notNull(),
+  ownerId: integer("owner_id").notNull(),
+  kind: text("kind").notNull(),
+  /** Object key in the bucket. */
+  key: text("key").notNull(),
+  /** Public URL — null for private files (certificates), which are served through signed links. */
+  url: text("url"),
+  name: text("name"),
+  mime: text("mime").notNull(),
+  size: integer("size").notNull().default(0),
+  width: integer("width"),
+  height: integer("height"),
+  durationSec: real("duration_sec"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  uploadedBy: text("uploaded_by"),
+  createdAt: ts("created_at").$defaultFn(now),
+});
+
+/* ───────────── Procedure notifications ───────────── */
+
+export const sopNotices = sqliteTable("sop_notices", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  docId: integer("doc_id")
+    .notNull()
+    .references(() => sopDocs.id, { onDelete: "cascade" }),
+  sentBy: text("sent_by"),
+  message: text("message").notNull(),
+  /** Human summary of who it went to, e.g. "South Yarra · Staff". */
+  audienceLabel: text("audience_label").notNull(),
+  recipientCount: integer("recipient_count").notNull().default(0),
+  pushDevices: integer("push_devices").notNull().default(0),
+  createdAt: ts("created_at").$defaultFn(now),
+});
+
+export const sopNoticeRecipients = sqliteTable(
+  "sop_notice_recipients",
+  {
+    noticeId: integer("notice_id")
+      .notNull()
+      .references(() => sopNotices.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    readAt: ts("read_at"),
+  },
+  (t) => [primaryKey({ columns: [t.noticeId, t.userId] })],
+);
 
 /* ───────────── Checklists & events ───────────── */
 
