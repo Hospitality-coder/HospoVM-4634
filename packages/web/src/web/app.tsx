@@ -1,4 +1,4 @@
-import { Redirect, Route, Switch } from "wouter";
+import { Redirect, Route, Switch, useLocation } from "wouter";
 import type { ComponentType } from "react";
 import { AgentFeedback } from "@runablehq/website-runtime";
 import { Provider } from "./components/provider";
@@ -11,6 +11,7 @@ import { errCode } from "./lib/api";
 import { MeProvider, useMe } from "./lib/me";
 import { VenueProvider } from "./lib/venue";
 import type { ModuleKey } from "../shared/modules";
+import { restoreRoute, useRememberRoute } from "./lib/route-memory";
 
 import Login from "./pages/login";
 import ChangePassword from "./pages/change-password";
@@ -39,6 +40,9 @@ import AdminSettings from "./pages/admin/settings";
 import AdminOnboarding from "./pages/admin/onboarding";
 import AdminIntegrations from "./pages/admin/integrations";
 
+// Before the router reads the address: undo an app shell reloading us at "/" (e.g. on rotation).
+restoreRoute();
+
 /** Route guard: module must be at least "view" (or admin-only). */
 function guard(Comp: ComponentType, mod?: ModuleKey, adminOnly?: boolean) {
   return function Guarded() {
@@ -57,6 +61,8 @@ function Home() {
 }
 
 function AppRoutes() {
+  const [location] = useLocation();
+  useRememberRoute(location);
   return (
     <Shell>
       <Switch>
