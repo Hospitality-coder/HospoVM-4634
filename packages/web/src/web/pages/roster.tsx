@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, Plus, Send, Trash2, CalendarDays, FileSpreadsheet } from "lucide-react";
+import { Link } from "wouter";
+import { ChevronLeft, ChevronRight, Copy, Plus, Send, Trash2, CalendarDays, FileSpreadsheet, Plane } from "lucide-react";
 import { useCopyWeek, useCreateShift, useMyShifts, usePublishWeek, useRemoveShift, useRosterWeek, useUpdateShift } from "@/queries/roster";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
@@ -107,9 +108,23 @@ export default function Roster() {
                         </td>
                         {q.data.days.map((d) => {
                           const cell = mine.filter((x) => x.date === d);
+                          const off = q.data.leave.find((l) => l.userId === s.id && l.startDate <= d && l.endDate >= d);
                           return (
                             <td key={d} className={cn("h-[58px] min-w-[110px] border-l border-line/50 p-1 align-top", d === today && "bg-cinnabar-soft/20")}>
                               <div className="flex flex-col gap-1">
+                                {off && (
+                                  <Link
+                                    href={`/leave?r=${off.id}`}
+                                    title={`${off.typeLabel} · ${off.status === "approved" ? "approved" : "awaiting approval"}`}
+                                    className={cn(
+                                      "flex items-center gap-1 truncate rounded-md px-1.5 py-1 text-[10.5px] font-medium",
+                                      off.status === "approved" ? "bg-jade-soft text-jade" : "border border-dashed border-amber bg-amber-soft/60 text-[#8f5f0c]",
+                                    )}
+                                  >
+                                    <Plane className="size-3 shrink-0" />
+                                    <span className="truncate">On leave · {off.typeLabel.replace(/ Leave$/, "")}{off.status === "pending" ? " ?" : ""}</span>
+                                  </Link>
+                                )}
                                 {cell.map((x) => (
                                   <ShiftChip key={x.id} s={x} canEdit={q.data.canEdit} onClick={() => setDraft({ id: x.id, userId: x.userId, date: x.date, start: x.start, end: x.end, breakMins: x.breakMins, station: x.station, notes: x.notes ?? "" })} />
                                 ))}

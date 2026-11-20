@@ -3,7 +3,8 @@ import { and, eq, gte, lte, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { shifts, user, profiles, userVenues } from "../database/schema";
+import { shifts, user, profiles, userVenues, leaveRequests } from "../database/schema";
+import { leaveTypeLabel } from "../../shared/leave";
 import { need, can, scopeVenues } from "../lib/permissions";
 import { addDays, shiftHours, weekStart as ws, today } from "../lib/dates";
 
@@ -51,6 +52,17 @@ export const roster = {
         cost: showCost ? list.reduce((a, s) => a + (s.cost ?? 0), 0) : null,
         unpublished: list.filter((s) => !s.published).length,
       };
+      // Leave overlapping this week — editors plan cover around it.
+      const staffIds = staffRows.map((s) => s.id);
+      const leave =
+        editor && staffIds.length
+          ? (
+              await db
+                .select()
+                .from(leaveRequests)
+                .where(and(inArray(leaveRequests.userId, staffIds), inArray(leaveRequests.status, ["pending", "approved"]), lte(leaveRequests.startDate, end), gte(leaveRequests.endDate, start)))
+            ).map((l) => ({ id: l.id, userId: l.userId, startDate: l.startDate, endDate: l.endDate, type: l.type, typeLabel: leaveTypeLabel(l.type, l.label), status: l.status }))
+          : [];
       return {
         weekStart: start,
         days: Array.from({ length: 7 }, (_, i) => addDays(start, i)),
@@ -59,6 +71,7 @@ export const roster = {
           .map(({ hourlyRate, ...s }) => ({ ...s, hourlyRate: showCost ? hourlyRate : null })),
         shifts: list,
         totals,
+        leave,
         canEdit: editor,
       };
     }),

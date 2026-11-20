@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, CalendarClock, ClipboardCheck, GraduationCap, PackageOpen, Route as RouteIcon, ShieldAlert, Users, Megaphone, ArrowUpRight } from "lucide-react";
+import { AlertTriangle, CalendarClock, ClipboardCheck, GraduationCap, PackageOpen, Route as RouteIcon, ShieldAlert, Users, Megaphone, ArrowUpRight, Plane } from "lucide-react";
 import { useDashboard } from "@/queries/dashboard";
 import { useMe } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
@@ -61,6 +61,23 @@ function Body({ d }: { d: D }) {
               <div className="text-[12.5px] text-[#7d5f26]">They've finished every onboarding step — review and unlock their access.</div>
             </div>
             <ArrowUpRight className="size-5 text-[#7d5f26]" />
+          </Link>
+        </Reveal>
+      )}
+
+      {d.leavePending > 0 && (
+        <Reveal i={0}>
+          <Link href="/leave" className="flex items-center gap-4 rounded-[14px] border border-jade/30 bg-jade-soft/70 px-5 py-4 transition hover:border-jade">
+            <span className="grid size-10 place-items-center rounded-full bg-jade text-white">
+              <Plane className="size-5" />
+            </span>
+            <div className="flex-1">
+              <div className="font-display text-[20px] font-semibold leading-tight">
+                {d.leavePending} leave request{d.leavePending > 1 ? "s" : ""} awaiting approval
+              </div>
+              <div className="text-[12.5px] text-jade">Approve or decline holiday requests and plan cover on the roster.</div>
+            </div>
+            <ArrowUpRight className="size-5 text-jade" />
           </Link>
         </Reveal>
       )}

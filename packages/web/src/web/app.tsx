@@ -28,6 +28,7 @@ import Compliance from "./pages/compliance";
 import Inventory from "./pages/inventory";
 import Checklists from "./pages/checklists";
 import Events from "./pages/events";
+import Leave from "./pages/leave";
 import Announcements from "./pages/announcements";
 import Procedures from "./pages/procedures";
 import Chat from "./pages/chat";
@@ -72,6 +73,7 @@ function AppRoutes() {
         <Route path="/inventory" component={guard(Inventory, "inventory")} />
         <Route path="/checklists" component={guard(Checklists, "checklists")} />
         <Route path="/events" component={guard(Events, "events")} />
+        <Route path="/leave" component={guard(Leave, "leave")} />
         <Route path="/announcements" component={guard(Announcements, "announcements")} />
         <Route path="/procedures" component={guard(Procedures, "procedures")} />
         <Route path="/chat" component={guard(Chat, "chat")} />

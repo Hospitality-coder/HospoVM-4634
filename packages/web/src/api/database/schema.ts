@@ -563,3 +563,28 @@ export const onboardingProgress = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.stepId] })],
 );
+
+/* ───────────── Leave / holiday requests ───────────── */
+
+export const leaveRequests = sqliteTable("leave_requests", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  venueId: integer("venue_id")
+    .notNull()
+    .references(() => venues.id, { onDelete: "cascade" }),
+  /** annual | sick | other */
+  type: text("type").notNull().default("annual"),
+  /** Custom name when type is "other", e.g. "Bereavement". */
+  label: text("label"),
+  startDate: text("start_date").notNull(),
+  endDate: text("end_date").notNull(),
+  reason: text("reason").notNull().default(""),
+  /** pending | approved | declined | cancelled */
+  status: text("status").notNull().default("pending"),
+  decidedBy: text("decided_by").references(() => user.id, { onDelete: "set null" }),
+  decidedAt: ts("decided_at"),
+  decisionNote: text("decision_note"),
+  createdAt: ts("created_at").$defaultFn(now),
+});

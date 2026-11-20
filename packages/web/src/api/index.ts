@@ -20,6 +20,7 @@ import { sops } from "./routes/sops";
 import { chat } from "./routes/chat";
 import { checklists } from "./routes/checklists";
 import { events } from "./routes/events";
+import { leave } from "./routes/leave";
 import { push } from "./routes/push";
 import { account } from "./routes/account";
 import { upload } from "./routes/upload";
@@ -44,6 +45,7 @@ export const router = {
   chat,
   checklists,
   events,
+  leave,
   push,
   account,
   upload,

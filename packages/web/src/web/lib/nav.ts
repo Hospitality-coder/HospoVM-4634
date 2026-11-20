@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, BadgeDollarSign, CalendarDays, Users, Route as RouteIcon, GraduationCap, ShieldCheck, Package,
   ListChecks, PartyPopper, Megaphone, BookOpen, MessagesSquare, Plug, Settings2, UserCog, CreditCard, Workflow,
-  ChefHat, UtensilsCrossed, PieChart, Sparkles, HeartHandshake, type LucideIcon,
+  ChefHat, UtensilsCrossed, Plane, PieChart, Sparkles, HeartHandshake, type LucideIcon,
 } from "lucide-react";
 import type { ModuleKey } from "../../shared/modules";
 
@@ -20,6 +20,7 @@ export const NAV: NavGroup[] = [
     title: "People",
     items: [
       { label: "Roster", href: "/roster", icon: CalendarDays, module: "roster" },
+      { label: "Request Holiday", href: "/leave", icon: Plane, module: "leave" },
       { label: "Staff & Progress", href: "/staff", icon: Users, module: "staff" },
       { label: "Onboarding Tracker", href: "/onboarding/review", icon: RouteIcon, module: "onboarding" },
       { label: "Training", href: "/training", icon: GraduationCap, module: "training" },
@@ -65,4 +66,4 @@ export const NAV: NavGroup[] = [
 ];
 
 /** Modules a staff member would normally have — shown locked while onboarding. */
-export const STAFF_LOCKED_PREVIEW: ModuleKey[] = ["dashboard", "training", "compliance", "checklists", "events", "announcements", "procedures"];
+export const STAFF_LOCKED_PREVIEW: ModuleKey[] = ["dashboard", "training", "compliance", "checklists", "events", "announcements", "procedures", "leave"];

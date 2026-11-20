@@ -3,7 +3,7 @@ export type Level = "none" | "view" | "edit";
 export type Role = "admin" | "manager" | "staff";
 
 export type ModuleKey =
-  | "dashboard" | "sales" | "wages" | "roster" | "staff" | "onboarding"
+  | "dashboard" | "sales" | "wages" | "roster" | "leave" | "staff" | "onboarding"
   | "inventory" | "stock_costs" | "training" | "compliance" | "announcements"
   | "procedures" | "chat" | "checklists" | "events" | "integrations"
   | "operations" | "catering" | "cogs" | "ai_reports" | "crm";
@@ -23,6 +23,7 @@ export const MODULES: ModuleDef[] = [
   { key: "sales", label: "Sales & Revenue", group: "Overview", sensitive: true, viewMeans: "See sales figures", editMeans: "Enter daily sales" },
   { key: "wages", label: "Wages & Labour Cost", group: "Overview", sensitive: true, viewMeans: "See pay rates & labour %", editMeans: "Edit pay rates" },
   { key: "roster", label: "Roster", group: "People", viewMeans: "See published roster", editMeans: "Build & publish roster" },
+  { key: "leave", label: "Request Holiday", group: "People", viewMeans: "Request own leave", editMeans: "Approve team leave" },
   { key: "staff", label: "Staff Directory & Progress", group: "People", viewMeans: "Browse team & progress", editMeans: "Update milestones & profiles" },
   { key: "onboarding", label: "Onboarding Tracker", group: "People", viewMeans: "See new starters", editMeans: "Approve onboarding" },
   { key: "training", label: "Training", group: "People", viewMeans: "Take courses", editMeans: "Build & assign courses" },
@@ -47,13 +48,13 @@ export const SENSITIVE = new Set(MODULES.filter((m) => m.sensitive).map((m) => m
 
 export const DEFAULT_ROLE_LEVELS: Record<"manager" | "staff", Record<ModuleKey, Level>> = {
   manager: {
-    dashboard: "edit", sales: "edit", wages: "view", roster: "edit", staff: "edit", onboarding: "edit",
+    dashboard: "edit", sales: "edit", wages: "view", roster: "edit", leave: "edit", staff: "edit", onboarding: "edit",
     training: "edit", compliance: "edit", inventory: "edit", stock_costs: "view", checklists: "edit",
     events: "edit", announcements: "edit", procedures: "edit", chat: "view", integrations: "none",
     operations: "view", catering: "view", cogs: "view", ai_reports: "view", crm: "view",
   },
   staff: {
-    dashboard: "view", sales: "none", wages: "none", roster: "view", staff: "none", onboarding: "none",
+    dashboard: "view", sales: "none", wages: "none", roster: "view", leave: "view", staff: "none", onboarding: "none",
     training: "view", compliance: "view", inventory: "none", stock_costs: "none", checklists: "view",
     events: "view", announcements: "view", procedures: "view", chat: "view", integrations: "none",
     operations: "none", catering: "none", cogs: "none", ai_reports: "none", crm: "none",

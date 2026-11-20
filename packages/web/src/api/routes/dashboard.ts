@@ -4,7 +4,7 @@ import { member } from "../middleware/auth";
 import { db } from "../database";
 import {
   venues, dailySales, shifts, profiles, user, stockLevels, inventoryItems, events, certifications, userVenues,
-  onboardingAssignments, checklists, checklistRuns, announcements, courseAssignments, courseModules, moduleCompletions,
+  onboardingAssignments, leaveRequests, checklists, checklistRuns, announcements, courseAssignments, courseModules, moduleCompletions,
 } from "../database/schema";
 import { can, scopeVenues } from "../lib/permissions";
 import { today, addDays, shiftHours } from "../lib/dates";
@@ -111,6 +111,13 @@ export const dashboard = {
       awaiting = ob.filter((o) => me.role === "admin" || uv.some((u) => u.userId === o.userId)).length;
     }
 
+    /* Leave awaiting approval */
+    let leavePending = 0;
+    if (can(me, "leave", "edit")) {
+      const lp = await db.select({ userId: leaveRequests.userId }).from(leaveRequests).where(and(eq(leaveRequests.status, "pending"), inArray(leaveRequests.venueId, safeIds)));
+      leavePending = lp.filter((r) => r.userId !== me.id || me.role === "admin").length;
+    }
+
     /* Checklists today */
     const cls = (await db.select().from(checklists).where(eq(checklists.active, true))).filter((c) => !c.venueId || ids.includes(c.venueId));
     const runs = await db.select().from(checklistRuns).where(and(eq(checklistRuns.date, t), inArray(checklistRuns.venueId, safeIds)));
@@ -138,6 +145,7 @@ export const dashboard = {
       events: upcoming,
       expiring,
       awaiting,
+      leavePending,
       checklists: { due: checklistDue, done: checklistDone },
       myShifts,
       training,

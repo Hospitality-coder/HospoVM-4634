@@ -9,6 +9,7 @@ import { signOut } from "@/lib/auth";
 import { NAV, STAFF_LOCKED_PREVIEW, type NavItem } from "@/lib/nav";
 import { Avatar } from "./ui/kit";
 import { PushSync } from "./notifications";
+import { useLeavePending } from "@/queries/leave";
 
 function useVisibleNav() {
   const me = useMe();
@@ -92,6 +93,8 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const [loc] = useLocation();
   const { venue } = useVenue();
   const isActive = (href: string) => (href === "/" ? loc === "/" : loc === href || loc.startsWith(href + "/"));
+  const leavePending = useLeavePending(me.perms.leave === "edit" && !me.onboardingLocked).data?.count ?? 0;
+  const badge = (href: string) => (href === "/leave" ? leavePending : 0);
 
   return (
     <div className="flex h-full flex-col bg-[var(--side)] text-[#e8dfd2] transition-colors duration-500">
@@ -137,6 +140,9 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                   {active && <span className="absolute top-2 bottom-2 left-0 w-[3px] rounded-full bg-venue" style={{ background: venue?.brand === "davids" ? "#8b84d6" : undefined }} />}
                   <Icon className={cn("size-4", active ? "text-gold" : "")} />
                   <span className="flex-1 truncate">{i.label}</span>
+                  {badge(i.href) > 0 && (
+                    <span title="Awaiting your approval" className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-cinnabar px-1 text-[10.5px] font-semibold text-white tabular-nums">{badge(i.href)}</span>
+                  )}
                   {i.soon && <span className="rounded-full border border-white/10 px-1.5 py-px text-[9.5px] uppercase tracking-wider text-[#8a7d6d]">Soon</span>}
                 </Link>
               );
