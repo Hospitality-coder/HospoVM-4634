@@ -586,5 +586,7 @@ export const leaveRequests = sqliteTable("leave_requests", {
   decidedBy: text("decided_by").references(() => user.id, { onDelete: "set null" }),
   decidedAt: ts("decided_at"),
   decisionNote: text("decision_note"),
+  /** Set when a manager / admin added the request on the staff member's behalf. */
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: ts("created_at").$defaultFn(now),
 });

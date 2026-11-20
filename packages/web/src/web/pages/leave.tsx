@@ -77,7 +77,7 @@ export default function Leave() {
       <PageHeader
         eyebrow="People"
         title="Request Holiday"
-        subtitle={approver ? "Leave requests from your team — approve, decline and plan cover." : "Ask for time off. Your manager approves every request."}
+        subtitle={approver ? "Leave requests from your team — approve, decline, plan cover, or add leave for a staff member." : "Ask for time off. Your manager approves every request."}
         actions={
           <>
             {approver && <VenueTabs allowAll />}

@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { AlertTriangle, CalendarDays, Check, MapPin, Pencil, X } from "lucide-react";
-import { useCancelLeave, useCreateLeave, useDecideLeave, useUpdateLeave } from "@/queries/leave";
+import { useCancelLeave, useCreateLeave, useDecideLeave, useLeaveStaff, useUpdateLeave } from "@/queries/leave";
 import { useVenue } from "@/lib/venue";
+import { useCan, useMe } from "@/lib/me";
+import { toast } from "@/lib/toast";
 import { shortDate, todayISO } from "@/lib/format";
 import { Avatar, Button, Field, Input, Modal, Pill, Select, Textarea } from "@/components/ui/kit";
 import { LEAVE_TYPES, leaveDays, type LeaveType } from "../../shared/leave";
@@ -14,8 +16,13 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** New / edit request form. */
 export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; date: string; onClose: () => void }) {
   const { venues, firstVenueId } = useVenue();
+  const me = useMe();
+  const approver = useCan()("leave", "edit");
   const create = useCreateLeave();
   const update = useUpdateLeave();
+  // Managers / admins can add leave for anyone at the venue; "" = myself.
+  const [forId, setForId] = useState("");
+  const [approveNow, setApproveNow] = useState(false);
   const [f, setF] = useState({
     venueId: item?.venueId ?? firstVenueId,
     type: (item?.type ?? "annual") as LeaveType,
@@ -30,11 +37,25 @@ export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; dat
   const past = !!f.startDate && f.startDate < todayISO();
   const ready = !!f.startDate && !!f.endDate && !badRange && !!f.reason.trim() && (f.type !== "other" || !!f.label.trim());
   const busy = create.isPending || update.isPending;
+  const picking = approver && !item;
+  const team = useLeaveStaff(f.venueId, picking);
+  const others = (team.data ?? []).filter((p) => p.id !== me.id);
+  const person = others.find((p) => p.id === forId) ?? null;
+  const forOther = !!person;
+  const firstName = person?.name.split(" ")[0] ?? "";
 
   const submit = () => {
     const body = { ...f, label: f.type === "other" ? f.label.trim() : null, reason: f.reason.trim() };
-    if (item) update.mutate({ id: item.id, ...body }, { onSuccess: onClose });
-    else create.mutate(body, { onSuccess: onClose });
+    if (item) return update.mutate({ id: item.id, ...body }, { onSuccess: onClose });
+    create.mutate(
+      { ...body, userId: forOther ? forId : null, approveNow: forOther && approveNow },
+      {
+        onSuccess: (r) => {
+          toast(!forOther ? "Request sent for approval" : r.status === "approved" ? `Leave added and approved for ${firstName}` : `Leave added for ${firstName} — awaiting approval`);
+          onClose();
+        },
+      },
+    );
   };
 
   return (
@@ -42,11 +63,13 @@ export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; dat
       open
       onClose={onClose}
       eyebrow="Request Holiday"
-      title={item ? "Edit request" : "Request time off"}
+      title={item ? "Edit request" : forOther ? `Time off for ${firstName}` : "Request time off"}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={busy} disabled={!ready} onClick={submit}>{item ? "Save changes" : "Send for approval"}</Button>
+          <Button loading={busy} disabled={!ready || (picking && !!forId && !forOther)} onClick={submit}>
+            {item ? "Save changes" : !forOther ? "Send for approval" : approveNow ? "Add & approve" : "Add request"}
+          </Button>
         </>
       }
     >
@@ -57,6 +80,24 @@ export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; dat
               {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </Select>
           </Field>
+        )}
+        {picking && (
+          <Field label="Staff member" className="sm:col-span-2" hint={team.isLoading ? "Loading team…" : forId && !forOther ? "Not on this venue's team — pick someone else." : undefined}>
+            <Select value={forId} onChange={(e) => setForId(e.target.value)}>
+              <option value="">Myself ({me.name})</option>
+              {forId && !forOther && <option value={forId} disabled>Not at this venue</option>}
+              {others.map((p) => <option key={p.id} value={p.id}>{p.name}{p.position ? ` · ${p.position}` : ""}</option>)}
+            </Select>
+          </Field>
+        )}
+        {item && !item.mine && (
+          <div className="flex items-center gap-3 rounded-[12px] border border-line p-3 sm:col-span-2">
+            <Avatar name={item.name} color={item.avatarColor} size={32} />
+            <div className="text-[13px]">
+              <div className="font-semibold">{item.name}</div>
+              <div className="text-[12px] text-mute">{item.position || "Team member"}</div>
+            </div>
+          </div>
         )}
         <Field label="Leave type" className={f.type === "other" ? "" : "sm:col-span-2"}>
           <Select value={f.type} onChange={(e) => set("type", e.target.value as LeaveType)}>
@@ -87,10 +128,29 @@ export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; dat
           {past && !badRange && <span className="text-[#8f5f0c]">Starts in the past — fine for sick leave you're logging after the fact.</span>}
         </div>
         <Field label="Reason" className="sm:col-span-2">
-          <Textarea value={f.reason} maxLength={1000} onChange={(e) => set("reason", e.target.value)} placeholder="Family trip, medical appointment, wedding…" />
+          <Textarea value={f.reason} maxLength={1000} onChange={(e) => set("reason", e.target.value)} placeholder={forOther ? "e.g. Called in sick, booked holiday, family emergency…" : "Family trip, medical appointment, wedding…"} />
         </Field>
+        {forOther && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-line p-3 text-[13px] sm:col-span-2">
+            <input type="checkbox" aria-label="Approve now" className="mt-0.5 size-4 accent-[var(--jade)]" checked={approveNow} onChange={(e) => setApproveNow(e.target.checked)} />
+            <span>
+              <span className="font-medium">Approve now</span>
+              <span className="block text-[12px] text-mute">Skip the approval step — e.g. leave you've already agreed with {firstName}.</span>
+            </span>
+          </label>
+        )}
       </div>
-      <p className="mt-3 text-[11.5px] text-mute">Your manager needs to approve this. You'll get a notification when they decide.</p>
+      <p className="mt-3 text-[11.5px] text-mute">
+        {item && !item.mine
+          ? `Changes apply to ${item.name.split(" ")[0]}'s request.`
+          : forOther
+            ? approveNow
+              ? `${firstName} gets a notification that this leave is approved.`
+              : `It goes to the approvals list for an admin or manager to approve. ${firstName} gets a notification.`
+            : approver && me.role !== "admin"
+              ? "Another manager or an admin approves your own leave."
+              : "Your manager needs to approve this. You'll get a notification when they decide."}
+      </p>
     </Modal>
   );
 }
@@ -144,7 +204,9 @@ export function LeaveDetail({ item, onClose, onEdit }: { item: LeaveItem; onClos
         </div>
         <div className="rounded-[12px] border border-line p-3">
           <div className="flex items-center gap-2 font-medium"><CalendarDays className="size-4 text-mute" /> {rangeLabel(item.startDate, item.endDate, true)}</div>
-          <div className="mt-0.5 pl-6 text-[12px] text-mute">{plural(item.days, "day")} · requested {shortDate(item.createdAt)}</div>
+          <div className="mt-0.5 pl-6 text-[12px] text-mute">
+            {plural(item.days, "day")} · {item.addedBy ? `added by ${item.addedBy}` : "requested"} {shortDate(item.createdAt)}
+          </div>
         </div>
         <div>
           <div className="mb-1 text-[11px] font-medium tracking-wide text-mute uppercase">Reason</div>
@@ -172,7 +234,7 @@ export function LeaveDetail({ item, onClose, onEdit }: { item: LeaveItem; onClos
             <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Enjoy the break! / Can we swap the Saturday?" />
           </Field>
         )}
-        {item.mine && item.status === "pending" && <p className="text-[12px] text-mute">Waiting for a manager to approve.</p>}
+        {item.status === "pending" && (item.mine || item.addedBy === "you") && !item.canDecide && <p className="text-[12px] text-mute">Waiting for {item.mine ? "a manager" : "an admin or manager"} to approve.</p>}
       </div>
     </Modal>
   );

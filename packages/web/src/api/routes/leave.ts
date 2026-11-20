@@ -20,6 +20,10 @@ const requestZ = z
     startDate: DATE,
     endDate: DATE,
     reason: z.string().trim().min(1, "Add a reason for the request.").max(1000),
+    /** Approvers only: the staff member the request is for (defaults to the caller). */
+    userId: z.string().nullish(),
+    /** Approvers only, when adding for someone else: record it as already approved. */
+    approveNow: z.boolean().nullish(),
   })
   .refine((v) => v.endDate >= v.startDate, { message: "End date can't be before the start date.", path: ["endDate"] })
   .refine((v) => v.type !== "other" || !!v.label, { message: "Give your leave type a name.", path: ["label"] })
@@ -58,7 +62,7 @@ async function approversFor(venueId: number, except: string) {
 /** Shapes rows for the client, adding names, day counts, permissions and roster clashes. */
 async function present(me: Me, rows: Row[]) {
   if (!rows.length) return [];
-  const uids = [...new Set(rows.flatMap((r) => [r.userId, r.decidedBy].filter((x): x is string => !!x)))];
+  const uids = [...new Set(rows.flatMap((r) => [r.userId, r.decidedBy, r.createdBy].filter((x): x is string => !!x)))];
   const people = await db
     .select({ id: user.id, name: user.name, avatarColor: profiles.avatarColor, position: profiles.position })
     .from(user)
@@ -86,6 +90,9 @@ async function present(me: Me, rows: Row[]) {
     .map((r) => {
       const p = pm.get(r.userId);
       const mine = r.userId === me.id;
+      // Approvers can tidy up requests at their venues, e.g. ones they added for staff.
+      const manage = mine || (approver && me.venueIds.includes(r.venueId));
+      const addedBy = r.createdBy && r.createdBy !== r.userId ? r.createdBy : null;
       return {
         id: r.id,
         userId: r.userId,
@@ -105,9 +112,10 @@ async function present(me: Me, rows: Row[]) {
         decidedAt: r.decidedAt,
         decisionNote: r.decisionNote,
         createdAt: r.createdAt,
+        addedBy: addedBy ? (addedBy === me.id ? "you" : (pm.get(addedBy)?.name ?? "A manager")) : null,
         mine,
-        canEdit: mine && r.status === "pending",
-        canCancel: mine && (r.status === "pending" || (r.status === "approved" && r.endDate >= t)),
+        canEdit: manage && r.status === "pending",
+        canCancel: manage && (r.status === "pending" || (r.status === "approved" && r.endDate >= t)),
         canDecide: approver && r.status === "pending" && (!mine || me.role === "admin") && me.venueIds.includes(r.venueId),
         shifts: clash.get(r.id) ?? null,
       };
@@ -119,6 +127,26 @@ function visible(me: Me, venueId: number | null | undefined) {
   if (!isApprover(me)) return eq(lr.userId, me.id);
   const ids = scopeVenues(me, venueId ?? null);
   return or(inArray(lr.venueId, ids.length ? ids : [-1]), eq(lr.userId, me.id));
+}
+
+/** Checks the caller may act on someone else's request (approver at that venue). */
+function assertManage(me: Me, r: Row, verb: string) {
+  if (r.userId === me.id) return;
+  if (!isApprover(me) || !me.venueIds.includes(r.venueId)) {
+    throw new ORPCError("FORBIDDEN", { message: `You can only ${verb} your own requests.` });
+  }
+}
+
+/** The staff member a request is for — must be active and work at the venue. */
+async function assertStaffAt(userId: string, venueId: number) {
+  const [p] = await db
+    .select({ name: user.name, active: profiles.active })
+    .from(user)
+    .innerJoin(profiles, eq(profiles.userId, user.id))
+    .innerJoin(userVenues, and(eq(userVenues.userId, user.id), eq(userVenues.venueId, venueId)))
+    .where(eq(user.id, userId));
+  if (!p || !p.active) throw new ORPCError("BAD_REQUEST", { message: "That team member doesn't work at this venue." });
+  return p.name;
 }
 
 async function load(id: number) {
@@ -170,33 +198,72 @@ export const leave = {
     return { count: rows.filter((r) => r.userId !== me.id || me.role === "admin").length };
   }),
 
+  /** Active team at a venue — the "Staff member" picker when a manager adds leave for someone. */
+  staff: member.input(z.object({ venueId: z.number() })).handler(async ({ context, input }) => {
+    const me = context.me;
+    need(me, "leave", "edit");
+    scopeVenues(me, input.venueId);
+    const rows = await db
+      .select({ id: user.id, name: user.name, position: profiles.position })
+      .from(user)
+      .innerJoin(profiles, eq(profiles.userId, user.id))
+      .innerJoin(userVenues, and(eq(userVenues.userId, user.id), eq(userVenues.venueId, input.venueId)))
+      .where(eq(profiles.active, true));
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  }),
+
   create: member.input(requestZ).handler(async ({ context, input }) => {
     const me = context.me;
     need(me, "leave", "view");
     scopeVenues(me, input.venueId);
+    const { userId: forId, approveNow, ...fields } = input;
+    const target = forId || me.id;
+    const onBehalf = target !== me.id;
+    let name = me.name;
+    if (onBehalf) {
+      if (!isApprover(me)) throw new ORPCError("FORBIDDEN", { message: "Only managers can add leave for other people." });
+      name = await assertStaffAt(target, input.venueId);
+    }
+    // Pre-approving is for leave added on someone's behalf (admins may also approve their own).
+    const approved = !!approveNow && isApprover(me) && (onBehalf || me.role === "admin");
     const [row] = await db
       .insert(lr)
-      .values({ ...input, label: input.type === "other" ? (input.label ?? null) : null, userId: me.id, status: "pending" })
+      .values({
+        ...fields,
+        label: input.type === "other" ? (input.label ?? null) : null,
+        userId: target,
+        createdBy: me.id,
+        status: approved ? "approved" : "pending",
+        ...(approved ? { decidedBy: me.id, decidedAt: new Date() } : {}),
+      })
       .returning();
     const [v] = await db.select({ shortName: venues.shortName }).from(venues).where(eq(venues.id, input.venueId));
-    const to = await approversFor(input.venueId, me.id);
-    await sendPush(to, {
-      title: "Leave request",
-      body: `${me.name} · ${leaveTypeLabel(input.type, input.label)} · ${span(input.startDate, input.endDate)}${v ? ` · ${v.shortName}` : ""}`,
-      url: `/leave?r=${row.id}`,
-      tag: `leave-${row.id}`,
-    }).catch((e) => console.error("[leave] push", e));
-    return { id: row.id };
+    const what = leaveTypeLabel(input.type, input.label);
+    const when = span(input.startDate, input.endDate);
+    const push = (to: string[], title: string, body: string) =>
+      sendPush(to, { title, body, url: `/leave?r=${row.id}`, tag: `leave-${row.id}` }).catch((e) => console.error("[leave] push", e));
+    if (onBehalf) {
+      await push([target], approved ? "Leave approved" : "Leave request added", `${first(me.name)} added ${what.toLowerCase()} for you · ${when}${approved ? " · approved" : " · awaiting approval"}`);
+    }
+    const others = (await approversFor(input.venueId, me.id)).filter((id) => id !== target);
+    await push(
+      others,
+      approved ? "Leave added" : "Leave request",
+      `${name} · ${what} · ${when}${v ? ` · ${v.shortName}` : ""}${onBehalf ? ` · added by ${first(me.name)}${approved ? ", approved" : ""}` : ""}`,
+    );
+    return { id: row.id, status: row.status };
   }),
 
   update: member.input(z.object({ id: z.number() }).and(requestZ)).handler(async ({ context, input }) => {
     const me = context.me;
     need(me, "leave", "view");
     const cur = await load(input.id);
-    if (cur.userId !== me.id) throw new ORPCError("FORBIDDEN", { message: "You can only edit your own requests." });
+    assertManage(me, cur, "edit");
     if (cur.status !== "pending") throw new ORPCError("BAD_REQUEST", { message: "Only pending requests can be edited." });
     scopeVenues(me, input.venueId);
-    const { id, ...rest } = input;
+    if (input.venueId !== cur.venueId && cur.userId !== me.id) await assertStaffAt(cur.userId, input.venueId);
+    // The person a request is for never changes on edit.
+    const { id, userId: _u, approveNow: _a, ...rest } = input;
     await db.update(lr).set({ ...rest, label: rest.type === "other" ? (rest.label ?? null) : null }).where(eq(lr.id, id));
     return { ok: true };
   }),
@@ -204,18 +271,18 @@ export const leave = {
   cancel: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     const me = context.me;
     const cur = await load(input.id);
-    if (cur.userId !== me.id) throw new ORPCError("FORBIDDEN", { message: "You can only cancel your own requests." });
+    assertManage(me, cur, "cancel");
     const ok = cur.status === "pending" || (cur.status === "approved" && cur.endDate >= today());
     if (!ok) throw new ORPCError("BAD_REQUEST", { message: "This request can no longer be cancelled." });
     await db.update(lr).set({ status: "cancelled" }).where(eq(lr.id, cur.id));
+    const what = `${leaveTypeLabel(cur.type, cur.label).toLowerCase()} · ${span(cur.startDate, cur.endDate)}`;
+    const push = (to: string[], body: string) =>
+      sendPush(to, { title: "Leave cancelled", body, url: `/leave?r=${cur.id}`, tag: `leave-${cur.id}` }).catch((e) => console.error("[leave] push", e));
+    if (cur.userId !== me.id) await push([cur.userId], `${first(me.name)} cancelled your ${what}`);
     if (cur.status === "approved") {
-      const to = await approversFor(cur.venueId, me.id);
-      await sendPush(to, {
-        title: "Leave cancelled",
-        body: `${me.name} cancelled approved ${leaveTypeLabel(cur.type, cur.label).toLowerCase()} · ${span(cur.startDate, cur.endDate)}`,
-        url: `/leave?r=${cur.id}`,
-        tag: `leave-${cur.id}`,
-      }).catch((e) => console.error("[leave] push", e));
+      const [p] = await db.select({ name: user.name }).from(user).where(eq(user.id, cur.userId));
+      const to = (await approversFor(cur.venueId, me.id)).filter((id) => id !== cur.userId);
+      await push(to, cur.userId === me.id ? `${me.name} cancelled approved ${what}` : `${first(me.name)} cancelled ${p?.name ?? "a team member"}'s approved ${what}`);
     }
     return { ok: true };
   }),
