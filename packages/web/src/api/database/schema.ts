@@ -113,6 +113,8 @@ export const shifts = sqliteTable("shifts", {
   station: text("station").notNull().default("Floor"),
   published: integer("published", { mode: "boolean" }).notNull().default(false),
   notes: text("notes"),
+  /** Highlighted duty from the roster sheet: runner | function | training. */
+  duty: text("duty"),
 });
 
 /* ───────────── Progress tracker ───────────── */
@@ -590,3 +592,23 @@ export const leaveRequests = sqliteTable("leave_requests", {
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: ts("created_at").$defaultFn(now),
 });
+
+/* ───────────── Roster import name aliases ───────────── */
+
+/** "Chi" on Kathy's sheet → Chi Le at South Yarra. Saved when a manager matches a name on import. */
+export const rosterAliases = sqliteTable(
+  "roster_aliases",
+  {
+    venueId: integer("venue_id")
+      .notNull()
+      .references(() => venues.id, { onDelete: "cascade" }),
+    /** Lower-cased, single-spaced name as printed on the sheet. */
+    alias: text("alias").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").$defaultFn(now),
+  },
+  (t) => [primaryKey({ columns: [t.venueId, t.alias] })],
+);

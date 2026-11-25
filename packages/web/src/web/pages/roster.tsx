@@ -8,6 +8,8 @@ import { addDays, aud, dayLabel, num, todayISO, weekStart } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Avatar, Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Textarea } from "@/components/ui/kit";
 import { VenueTabs } from "@/components/venue-tabs";
+import { DUTIES, DUTY_LABEL, type Duty } from "../../shared/roster-duty";
+import { RosterDuty } from "@/components/roster-duty";
 import { RosterImportModal } from "@/components/roster-import";
 
 const STATIONS = ["Floor", "Bar", "Host", "Wok", "Dim Sum", "Prep", "Dish", "Manager", "Tea Bar"];
@@ -17,7 +19,7 @@ const STATION_TINT: Record<string, string> = {
 
 type Week = NonNullable<ReturnType<typeof useRosterWeek>["data"]>;
 type Shift = Week["shifts"][number];
-type Draft = { id?: number; userId: string; date: string; start: string; end: string; breakMins: number; station: string; notes: string };
+type Draft = { id?: number; userId: string; date: string; start: string; end: string; breakMins: number; station: string; notes: string; duty?: string | null };
 
 export default function Roster() {
   const me = useMe();
@@ -126,7 +128,7 @@ export default function Roster() {
                                   </Link>
                                 )}
                                 {cell.map((x) => (
-                                  <ShiftChip key={x.id} s={x} canEdit={q.data.canEdit} onClick={() => setDraft({ id: x.id, userId: x.userId, date: x.date, start: x.start, end: x.end, breakMins: x.breakMins, station: x.station, notes: x.notes ?? "" })} />
+                                  <ShiftChip key={x.id} s={x} canEdit={q.data.canEdit} onClick={() => setDraft({ id: x.id, userId: x.userId, date: x.date, start: x.start, end: x.end, breakMins: x.breakMins, station: x.station, duty: x.duty, notes: x.notes ?? "" })} />
                                 ))}
                                 {q.data.canEdit && (
                                   <button
@@ -178,6 +180,7 @@ function ShiftChip({ s, canEdit, onClick }: { s: Shift; canEdit: boolean; onClic
         <span>{s.station}</span>
         {s.cost != null && <span className="tnum">{aud(s.cost)}</span>}
       </div>
+      <RosterDuty duty={s.duty} />
     </button>
   );
 }
@@ -190,7 +193,7 @@ function ShiftModal({ draft, onClose, staff }: { draft: Draft; onClose: () => vo
   const remove = useRemoveShift();
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const save = () => {
-    const body = { venueId: firstVenueId, userId: d.userId, date: d.date, start: d.start, end: d.end, breakMins: d.breakMins, station: d.station, notes: d.notes || null };
+    const body = { venueId: firstVenueId, userId: d.userId, date: d.date, start: d.start, end: d.end, breakMins: d.breakMins, station: d.station, duty: DUTIES.includes(d.duty as Duty) ? d.duty as Duty : null, notes: d.notes || null };
     if (d.id) update.mutate({ ...body, id: d.id }, { onSuccess: onClose });
     else create.mutate(body, { onSuccess: onClose });
   };
@@ -227,6 +230,7 @@ function ShiftModal({ draft, onClose, staff }: { draft: Draft; onClose: () => vo
         <Field label="Start"><Input type="time" value={d.start} onChange={(e) => set("start", e.target.value)} /></Field>
         <Field label="Finish"><Input type="time" value={d.end} onChange={(e) => set("end", e.target.value)} /></Field>
         <Field label="Unpaid break (mins)"><Input type="number" min={0} value={d.breakMins} onChange={(e) => set("breakMins", Number(e.target.value))} /></Field>
+        <Field label="Duty"><Select value={d.duty ?? ""} onChange={(e) => set("duty", e.target.value || null)}><option value="">None</option>{DUTIES.map((v) => <option value={v} key={v}>{DUTY_LABEL[v]}</option>)}</Select></Field>
         <Field label="Notes" className="sm:col-span-2"><Textarea value={d.notes} onChange={(e) => set("notes", e.target.value)} className="min-h-[60px]" /></Field>
       </div>
       <p className="mt-3 text-[11.5px] text-mute">Edited shifts return to draft until the week is published again.</p>
@@ -253,6 +257,7 @@ function MyShifts() {
                   {s.start}–{s.end}
                 </div>
                 <div className="text-[11.5px] text-mute">{s.station} · {num(s.hours, 1)}h</div>
+                <RosterDuty duty={s.duty} />
               </div>
             ))}
           </div>

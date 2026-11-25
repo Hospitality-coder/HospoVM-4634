@@ -12,4 +12,10 @@ export const usePublishWeek = () => useAction(orpc.roster.publish.mutationOption
 export const useCopyWeek = () => useAction(orpc.roster.copyPrevious.mutationOptions(), keys, "Copied last week");
 export const useImportTemplate = () => useAction(orpc.roster.importTemplate.mutationOptions(), [], false);
 export const useImportParse = () => useAction(orpc.roster.importParse.mutationOptions(), [], false);
-export const useImportApply = () => useAction(orpc.roster.importApply.mutationOptions(), keys, false);
+export const useImportApply = () => useAction(orpc.roster.importApply.mutationOptions(), [...keys, orpc.staff.key(), orpc.adminUsers.key()], false);
+export const useImportScanStatus = (jobId: string | null) => useQuery({
+  ...orpc.roster.importScanStatus.queryOptions({ input: { jobId: jobId ?? "" } }),
+  enabled: !!jobId,
+  retry: false,
+  refetchInterval: (q) => !q.state.error && (!q.state.data || q.state.data.status === "reading") ? 1800 : false,
+});

@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import { shifts, user, profiles, userVenues, leaveRequests } from "../database/schema";
+import { DUTIES } from "../../shared/roster-duty";
 import { leaveTypeLabel } from "../../shared/leave";
 import { need, can, scopeVenues } from "../lib/permissions";
 import { addDays, shiftHours, weekStart as ws, today } from "../lib/dates";
@@ -17,6 +18,7 @@ const shiftZ = z.object({
   breakMins: z.number().min(0).default(30),
   station: z.string().min(1),
   notes: z.string().nullish(),
+  duty: z.enum(DUTIES).nullish(),
 });
 
 export const roster = {

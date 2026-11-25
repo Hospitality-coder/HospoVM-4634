@@ -174,7 +174,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-export type ColKey = "date" | "staff" | "start" | "end" | "break" | "station" | "notes";
+export type ColKey = "date" | "staff" | "start" | "end" | "break" | "station" | "notes" | "duty" | "printed";
 const HEADER_MATCH: [ColKey, RegExp][] = [
   ["date", /^(date|day|shift date)$/],
   ["staff", /^(staff|staff name|name|employee|team member|person|staff member)$/],
@@ -183,8 +183,10 @@ const HEADER_MATCH: [ColKey, RegExp][] = [
   ["break", /^(break|break \(mins\)|break mins|break minutes|unpaid break|break \(minutes\))$/],
   ["station", /^(station|role|section|position)$/],
   ["notes", /^(notes|note|comments|comment)$/],
+  ["duty", /^duty$/],
+  ["printed", /^printed hours$/],
 ];
-const DEFAULT_COLS: ColKey[] = ["date", "staff", "start", "end", "break", "station", "notes"];
+const DEFAULT_COLS: ColKey[] = ["date", "staff", "start", "end", "break", "station", "notes", "duty"];
 
 /** Finds the header row within the first 5 rows; falls back to the template's column order. */
 export function mapColumns(rows: unknown[][]): { headerIndex: number; cols: Partial<Record<ColKey, number>> } {
@@ -195,34 +197,44 @@ export function mapColumns(rows: unknown[][]): { headerIndex: number; cols: Part
       const hit = HEADER_MATCH.find(([, re]) => re.test(t));
       if (hit && cols[hit[0]] == null) cols[hit[0]] = i;
     });
-    if (cols.date != null && cols.staff != null && cols.start != null) return { headerIndex: r, cols };
+    if (cols.date != null && cols.staff != null && cols.start != null && cols.end != null) return { headerIndex: r, cols };
   }
   return { headerIndex: -1, cols: Object.fromEntries(DEFAULT_COLS.map((k, i) => [k, i])) };
 }
 
 export type StaffRef = { id: string; name: string; department: string | null };
 
-export function staffMatcher(staff: StaffRef[]) {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s'-]/g, "").replace(/\s+/g, " ").trim();
+export const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s'-]/g, "").replace(/\s+/g, " ").trim();
+
+export type StaffMatch = { staff?: StaffRef; error?: string; unmatched?: "ambiguous" | "unknown"; candidates?: StaffRef[] };
+
+/**
+ * Finds the team member a printed name refers to: a saved alias for this venue first,
+ * then the full name, then a first name only one person has.
+ */
+export function staffMatcher(staff: StaffRef[], aliases: Map<string, string> = new Map()) {
+  const byId = new Map(staff.map((s) => [s.id, s]));
   const full = new Map<string, StaffRef[]>();
   const first = new Map<string, StaffRef[]>();
   for (const s of staff) {
-    const n = norm(s.name);
+    const n = normName(s.name);
     full.set(n, [...(full.get(n) ?? []), s]);
     const f = n.split(" ")[0];
     first.set(f, [...(first.get(f) ?? []), s]);
   }
-  return (raw: string): { staff?: StaffRef; error?: string } => {
-    const n = norm(raw);
+  return (raw: string): StaffMatch => {
+    const n = normName(raw);
     if (!n) return { error: "Missing staff name" };
+    const aliased = byId.get(aliases.get(n) ?? "");
+    if (aliased) return { staff: aliased };
     const f = full.get(n);
     if (f?.length === 1) return { staff: f[0] };
-    if (f && f.length > 1) return { error: `More than one "${raw}" at this venue` };
+    if (f && f.length > 1) return { error: `More than one "${raw}" at this venue`, unmatched: "ambiguous", candidates: f };
     if (!n.includes(" ")) {
       const g = first.get(n);
       if (g?.length === 1) return { staff: g[0] };
-      if (g && g.length > 1) return { error: `More than one ${raw} — use their full name` };
+      if (g && g.length > 1) return { error: `More than one ${raw} — use their full name`, unmatched: "ambiguous", candidates: g };
     }
-    return { error: `"${raw}" isn't on this venue's team` };
+    return { error: `"${raw}" isn't on this venue's team`, unmatched: "unknown", candidates: [] };
   };
 }
