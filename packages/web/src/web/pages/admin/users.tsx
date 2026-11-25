@@ -12,6 +12,19 @@ import { isValidPhone } from "../../../shared/phone";
 import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Tabs } from "@/components/ui/kit";
 
 type U = NonNullable<ReturnType<typeof useUsers>["data"]>[number];
+type UserSort = "role" | "name" | "longest" | "newest";
+const ROLE_ORDER = ["admin", "manager", "staff"];
+
+function compareUsers(a: U, b: U, sort: UserSort) {
+  const byName = a.name.localeCompare(b.name);
+  if (sort === "role") return ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || byName;
+  if (sort === "name") return byName;
+  // Missing employment start dates go last in both directions.
+  if (!a.startDate) return b.startDate ? 1 : byName;
+  if (!b.startDate) return -1;
+  const byStart = a.startDate.localeCompare(b.startDate);
+  return (sort === "longest" ? byStart : -byStart) || byName;
+}
 
 /** Easy to read out and type on a phone: word + 4 digits, e.g. "lotus4821". */
 function simplePassword() {
@@ -57,6 +70,8 @@ export default function AdminUsers() {
   const { venues } = useVenue();
   const [search, setSearch] = useState("");
   const [role, setRole] = useState<"all" | Role>("all");
+  const [venueFilter, setVenueFilter] = useState<number | null>(null);
+  const [sort, setSort] = useState<UserSort>("role");
   const [showInactive, setShowInactive] = useState(false);
   const [edit, setEdit] = useState<U | "new" | null>(null);
   const [perms, setPerms] = useState<U | null>(null);
@@ -65,9 +80,14 @@ export default function AdminUsers() {
   const list = useMemo(
     () =>
       (q.data ?? [])
-        .filter((u) => (role === "all" || u.role === role) && (showInactive || u.active) && (!search || `${u.name} ${u.email} ${u.position}`.toLowerCase().includes(search.toLowerCase())))
-        .sort((a, b) => ["admin", "manager", "staff"].indexOf(a.role) - ["admin", "manager", "staff"].indexOf(b.role) || a.name.localeCompare(b.name)),
-    [q.data, role, search, showInactive],
+        .filter((u) =>
+          (venueFilter === null || u.venueIds.includes(venueFilter)) &&
+          (role === "all" || u.role === role) &&
+          (showInactive || u.active) &&
+          (!search || `${u.name} ${u.email} ${u.position}`.toLowerCase().includes(search.toLowerCase())),
+        )
+        .sort((a, b) => compareUsers(a, b, sort)),
+    [q.data, role, search, showInactive, venueFilter, sort],
   );
 
   return (
@@ -87,6 +107,22 @@ export default function AdminUsers() {
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search people" className="pl-9" />
           </div>
         </div>
+      </div>
+      <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,12rem)]">
+        <Field label="Venue" className="min-w-0">
+          <Select value={venueFilter ?? ""} onChange={(e) => setVenueFilter(e.target.value === "" ? null : Number(e.target.value))}>
+            <option value="">Whole group</option>
+            {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </Select>
+        </Field>
+        <Field label="Sort by" className="min-w-0">
+          <Select value={sort} onChange={(e) => setSort(e.target.value as UserSort)}>
+            <option value="role">Role, then name</option>
+            <option value="name">Name (A–Z)</option>
+            <option value="longest">Longest-serving first</option>
+            <option value="newest">Newest starters first</option>
+          </Select>
+        </Field>
       </div>
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
