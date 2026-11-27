@@ -20,6 +20,7 @@ function useVisibleNav() {
       .map((i): (NavItem & { locked?: boolean }) | null => {
         if (i.adminOnly) return me.role === "admin" ? i : null;
         if (!i.module) return i;
+        if (i.alternateModule && enabled[i.alternateModule] !== false && me.perms[i.alternateModule] !== "none") return i;
         if (enabled[i.module] === false) return null;
         if (i.soon) return me.role === "staff" ? null : i;
         const lvl = me.perms[i.module];

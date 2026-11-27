@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -612,3 +612,25 @@ export const rosterAliases = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.venueId, t.alias] })],
 );
+
+/* ───────────── Product sales snapshots (independent of daily revenue) ───────────── */
+
+export const productSaleDays = sqliteTable("product_sale_days", {
+  id: text("id").primaryKey(),
+  venueId: integer("venue_id").notNull().references(() => venues.id),
+  date: text("date").notNull(),
+  source: text("source").notNull(),
+  filename: text("filename").notNull(),
+  importedBy: text("imported_by").references(() => user.id, { onDelete: "set null" }),
+  importedAt: ts("imported_at").notNull().$defaultFn(now),
+}, (t) => [uniqueIndex("product_sale_days_venue_date").on(t.venueId, t.date)]);
+
+export const productSaleLines = sqliteTable("product_sale_lines", {
+  id: integer("id").primaryKey(),
+  dayId: text("day_id").notNull().references(() => productSaleDays.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  category: text("category").notNull(),
+  group: text("product_group", { enum: ["food", "drinks", "uncategorised"] }).notNull(),
+  quantityMilli: integer("quantity_milli").notNull(),
+  totalCents: integer("total_cents").notNull(),
+}, (t) => [index("product_sale_lines_day").on(t.dayId)]);

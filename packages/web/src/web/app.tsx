@@ -26,7 +26,7 @@ import OnboardingReview from "./pages/onboarding-review";
 import Training from "./pages/training";
 import CoursePlayer from "./pages/course";
 import Compliance from "./pages/compliance";
-import Inventory from "./pages/inventory";
+import ProductSalesPage from "./pages/product-sales";
 import Checklists from "./pages/checklists";
 import Events from "./pages/events";
 import Leave from "./pages/leave";
@@ -76,7 +76,7 @@ function AppRoutes() {
         <Route path="/training" component={guard(Training, "training")} />
         <Route path="/training/:id" component={CoursePlayer} />
         <Route path="/compliance" component={guard(Compliance, "compliance")} />
-        <Route path="/inventory" component={guard(Inventory, "inventory")} />
+        <Route path="/inventory" component={ProductSalesPage} />
         <Route path="/checklists" component={guard(Checklists, "checklists")} />
         <Route path="/events" component={guard(Events, "events")} />
         <Route path="/leave" component={guard(Leave, "leave")} />

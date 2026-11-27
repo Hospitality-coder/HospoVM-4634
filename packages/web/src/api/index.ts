@@ -15,6 +15,7 @@ import { onboarding } from "./routes/onboarding";
 import { onboardingAdmin } from "./routes/onboarding-admin";
 import { dashboard } from "./routes/dashboard";
 import { sales } from "./routes/sales";
+import { productSales } from "./routes/product-sales";
 import { announcements } from "./routes/announcements";
 import { sops } from "./routes/sops";
 import { chat } from "./routes/chat";
@@ -40,6 +41,7 @@ export const router = {
   onboardingAdmin,
   dashboard,
   sales,
+  productSales,
   announcements,
   sops,
   chat,
