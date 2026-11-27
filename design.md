@@ -38,6 +38,7 @@ Venue accent: Oriental Teahouse venues → cinnabar; David's → navy (with red 
 - Pills/status: soft tinted bg + saturated text (jade/amber/cinnabar).
 - Tables: hairline rows, sticky header in paper-2, numeric right-aligned tabular-nums.
 - Product import review: amber flags for possible mistakes, cinnabar for blocking fields, and a flagged-only view that keeps original line numbers. Partial imports show the skipped count and offer a CSV for follow-up before saving.
+- Sales & Revenue uses the same upload and flagged review patterns for dated takings, with a Melbourne calendar toolbar and a monthly chart for the yearly view.
 - Roster grid: staff rows × 7 day columns, shift blocks tinted by station.
 - Journey path: winding SVG path with circular step nodes (done = jade check, current = cinnabar ring pulse, locked = paper-2).
 - Locked areas: lock icon + "Unlocks when onboarding is complete".

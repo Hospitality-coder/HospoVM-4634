@@ -6,7 +6,10 @@ import { dailySales } from "../database/schema";
 import { need, scopeVenues, can } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
 
+import { takingsImport } from "./takings-import";
+
 export const sales = {
+  ...takingsImport,
   list: member
     .input(z.object({ venueId: z.number().nullish(), from: z.string().optional(), to: z.string().optional() }))
     .handler(async ({ context, input }) => {

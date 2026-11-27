@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { AlertTriangle, Camera, FileSpreadsheet, FileUp } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Loading, Modal, Pill, Select } from "@/components/ui/kit";
 import { errMsg } from "@/lib/api";
+import { prepareReportPhoto, readReportFile } from "@/lib/report-upload";
 import { aud, num, shortDate } from "@/lib/format";
 import type { VenueLite } from "@/lib/venue";
 import { useProductExisting, useProductPreview, useProductScan, useSaveProductSales } from "@/queries/product-sales";
@@ -12,33 +13,6 @@ type Upload = { filename: string; source: Source; venue: VenueLite };
 type Props = { venues: VenueLite[]; initialVenue: number | null; onClose: () => void; onDone: (venueId: number, dates: string[], count: number) => void };
 const PAGE_SIZE = 10;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
-const readFile = (f: File) => new Promise<string>((resolve, reject) => {
-  const r = new FileReader();
-  r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
-  r.onerror = () => reject(new Error("Couldn’t read the chosen file."));
-  r.readAsDataURL(f);
-});
-
-async function preparePhoto(f: File) {
-  const standard = /\.(?:jpe?g|png|webp)$/i.test(f.name);
-  if (standard && f.size <= 4 * 1024 * 1024) return f;
-  const url = URL.createObjectURL(f);
-  try {
-    const image = new Image(); image.src = url;
-    await image.decode();
-    const ratio = Math.min(1, 3200 / Math.max(image.naturalHeight, image.naturalWidth));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio)); canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error();
-    ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.94));
-    if (!blob) throw new Error();
-    return new File([blob], `${f.name.replace(/\.[^.]+$/, "").slice(0, 245) || "photo"}.jpg`, { type: "image/jpeg" });
-  } catch { throw new Error("Couldn’t open this photo. Try a JPEG, PNG or WebP of the itemised product screen."); }
-  finally { URL.revokeObjectURL(url); }
-}
-
 export function ProductSalesImport({ venues, initialVenue, onClose, onDone }: Props) {
   const [venueId, setVenueId] = useState(initialVenue);
   const [upload, setUpload] = useState<Upload | null>(null);
@@ -62,11 +36,11 @@ export function ProductSalesImport({ venues, initialVenue, onClose, onDone }: Pr
     setError(""); setScanId(null); setReading(true);
     try {
       if (file.size > (source === "photo" ? 25 * 1024 * 1024 : SALES_UPLOAD_LIMIT)) throw new Error("Choose a report up to 8 MB or a photo up to 25 MB before resizing.");
-      const prepared = source === "photo" ? await preparePhoto(file) : file;
+      const prepared = source === "photo" ? await prepareReportPhoto(file, "the itemised product screen") : file;
       if (!prepared.size || prepared.size > SALES_UPLOAD_LIMIT) throw new Error("Choose a readable, non-empty file up to 8 MB.");
       const filename = prepared.name.length > 255 ? `${prepared.name.slice(0, 220)}.${prepared.name.split(".").pop()?.slice(0, 10)}` : prepared.name;
       setUpload({ filename, source, venue });
-      const result = await preview.mutateAsync({ venueId: venue.id, filename, base64: await readFile(prepared) });
+      const result = await preview.mutateAsync({ venueId: venue.id, filename, base64: await readReportFile(prepared) });
       if (result.mode === "ready") setCsvReview(result.data);
       else setScanId(result.jobId);
     } catch (e) { setError(errMsg(e)); }
