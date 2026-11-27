@@ -93,6 +93,38 @@ export function ProductSalesImport({ venues, initialVenue, onClose, onDone }: Pr
 
 const reviewRow = (r: SalesReviewRow, fallbackDate: string) => ({ name: r.name.trim(), date: r.date || fallbackDate, group: r.group, category: r.category.trim(), quantityMilli: quantityMilli(r.quantity), totalCents: salesCents(r.total) });
 
+function rowIssues(r: ReturnType<typeof reviewRow>, source: Source) {
+  const fields = {
+    product: !r.name || r.name.length > 240 || summaryLine(r.name),
+    date: !isDate(r.date),
+    category: r.category.length > 120,
+    quantity: r.quantityMilli == null,
+    total: r.totalCents == null,
+  };
+  const descriptions = [
+    fields.product && "Enter a product name (not a report total).",
+    fields.date && "Enter a valid sale date.",
+    fields.category && "Shorten the menu category to 120 characters.",
+    fields.quantity && "Quantity must be a number.",
+    fields.total && "Total incl. GST must be a valid amount.",
+    placeholderLine(r.name) && "Product looks like a POS placeholder.",
+    source !== "csv" && !!r.category && salesCents(r.category) != null && "Menu category looks like an amount. Check for shifted columns.",
+  ].filter((v): v is string => typeof v === "string");
+  return { fields, descriptions, blocking: Object.values(fields).some(Boolean) };
+}
+
+function downloadSkipped(upload: Upload, skipped: { i: number; r: SalesReviewRow; date: string; reasons: string[] }[]) {
+  const csvCell = (value: string) => `"${(/^[\s\uFEFF]*[=+\-@\t\r\n＝＋－＠]/.test(value) ? "'" + value : value).replace(/"/g, '""')}"`;
+  const rows = [["Line", "Venue", "Source file", "Product", "Sale date", "Group", "Menu category", "Quantity", "Total incl. GST", "Review notes"],
+    ...skipped.map(({ i, r, date, reasons }) => [String(i + 1), upload.venue.name, upload.filename, r.name, date, PRODUCT_GROUP_LABEL[r.group], r.category, r.quantity, r.total, reasons.join(" ") || "Excluded during review."])];
+  const url = URL.createObjectURL(new Blob(["\uFEFF", rows.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "skipped-product-sales.csv";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function SalesReview({ upload, data, onClose, onDone, onReset }: { upload: Upload; data: SalesPreview; onClose: Props["onClose"]; onDone: Props["onDone"]; onReset: () => void }) {
   const [rows, setRows] = useState(() => data.rows.map((r) => ({ ...r, included: true })));
   const [fallback, setFallback] = useState(data.suggestedDate);
@@ -100,11 +132,20 @@ function SalesReview({ upload, data, onClose, onDone, onReset }: { upload: Uploa
   const [reviewed, setReviewed] = useState(false);
   const [confirmedReplace, setConfirmedReplace] = useState("");
   const [page, setPage] = useState(0);
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [focusedLine, setFocusedLine] = useState<number | null>(null);
   const save = useSaveProductSales();
-  const included = rows.filter((r) => r.included);
-  const needsFallback = included.some((r) => !r.date);
-  const parsed = included.map((r) => reviewRow(r, fallback));
-  const invalid = parsed.filter((r) => !r.name || r.name.length > 240 || r.category.length > 120 || summaryLine(r.name) || !isDate(r.date) || r.quantityMilli == null || r.totalCents == null).length;
+  const review = rows.map((r, i) => {
+    const parsed = reviewRow(r, fallback);
+    return { i, r, parsed, ...rowIssues(parsed, upload.source) };
+  });
+  const included = review.filter(({ r }) => r.included);
+  const needsFallback = included.some(({ r }) => !r.date);
+  const parsed = included.map((line) => line.parsed);
+  const invalid = included.filter((line) => line.blocking).length;
+  const flagged = review.filter((line) => line.descriptions.length > 0);
+  const flaggedIncluded = flagged.filter(({ r }) => r.included);
+  const excluded = review.filter(({ r }) => !r.included);
   const dates = [...new Set(parsed.map((r) => r.date).filter(isDate))].sort();
   const canCheck = dates.length <= SALES_DAY_LIMIT && (!needsFallback || isDate(fallback));
   const existing = useProductExisting(upload.venue.id, canCheck ? dates : []);
@@ -112,16 +153,28 @@ function SalesReview({ upload, data, onClose, onDone, onReset }: { upload: Uploa
   const signature = JSON.stringify([dates, conflicts]);
   const qty = parsed.reduce((n, a) => n + (a.quantityMilli ?? 0), 0);
   const cents = parsed.reduce((n, a) => n + (a.totalCents ?? 0), 0);
-  const flagged = included.filter((r) => placeholderLine(r.name)).length;
   const storeMatches = (s: string) => [upload.venue.name, upload.venue.shortName].some((v) => salesKey(s) === salesKey(v) || (salesKey(v).length >= 4 && salesKey(s).includes(salesKey(v))));
   const wrongStore = data.stores.some((s) => !storeMatches(s)) || data.stores.length > 1;
-  const warnings = [...data.warnings, ...(wrongStore ? ["The report’s store may not match the selected venue or may cover multiple stores. Check before saving."] : []), ...(flagged ? [`${flagged} included ${flagged === 1 ? "row looks" : "rows look"} like POS placeholders. Keep, correct or exclude them below.`] : [])];
+  const warnings = [...data.warnings, ...(wrongStore ? ["The report’s store may not match the selected venue or may cover multiple stores. Check before saving."] : [])];
   const canSave = !!parsed.length && !invalid && canCheck && (!needsFallback || confirmedDate === fallback) && reviewed && !!existing.data && !existing.isFetching && !existing.isError && (!conflicts.length || confirmedReplace === signature) && !save.isPending;
-  const pages = Math.ceil(rows.length / PAGE_SIZE);
+  // Let someone finish typing before a corrected row leaves the flagged view.
+  const shownRows = flaggedOnly ? review.filter((line) => line.descriptions.length > 0 || line.i === focusedLine) : review;
+  const pages = Math.ceil(shownRows.length / PAGE_SIZE);
+  const shownPage = Math.min(page, Math.max(0, pages - 1));
+  const canSkip = flaggedIncluded.length > 0 && flaggedIncluded.length < included.length && !save.isPending;
+  const saveLabel = conflicts.length ? (excluded.length ? `Replace & save ${included.length}` : "Replace & save") : (excluded.length ? `Save ${included.length} included ${included.length === 1 ? "line" : "lines"}` : "Save sales");
   const breakdown = PRODUCT_GROUPS.map((group) => ({ group, ...parsed.filter((r) => r.group === group).reduce((t, r) => ({ lines: t.lines + 1, qty: t.qty + (r.quantityMilli ?? 0), cents: t.cents + (r.totalCents ?? 0) }), { lines: 0, qty: 0, cents: 0 }) })).filter((r) => r.lines);
   function edit(i: number, changes: Partial<(typeof rows)[number]>) {
     setReviewed(false);
     setRows((before) => before.map((r, ix) => ix === i ? { ...r, ...changes } : r));
+  }
+  function skipFlagged() {
+    if (!canSkip) return;
+    const ids = new Set(flaggedIncluded.map(({ i }) => i));
+    setRows((before) => before.map((r, i) => ids.has(i) ? { ...r, included: false } : r));
+    setConfirmedReplace("");
+    setFlaggedOnly(true);
+    setPage(0);
   }
   async function submit() {
     if (!canSave) return;
@@ -131,7 +184,7 @@ function SalesReview({ upload, data, onClose, onDone, onReset }: { upload: Uploa
     } catch { setConfirmedReplace(""); void existing.refetch(); }
   }
   const check = "flex items-start gap-2 text-[13px] text-ink [&>input]:mt-0.5 [&>input]:size-4 [&>input]:shrink-0 [&>input]:accent-cinnabar";
-  return <Modal open wide title="Review product sales" eyebrow={upload.venue.shortName} onClose={() => { if (!save.isPending) onClose(); }} footer={<><Button variant="secondary" disabled={save.isPending} onClick={onReset}>Change file</Button><Button loading={save.isPending} disabled={!canSave} onClick={submit}>{save.isPending ? "Saving…" : conflicts.length ? "Replace & save" : "Save sales"}</Button></>}>
+  return <Modal open wide title="Review product sales" eyebrow={upload.venue.shortName} onClose={() => { if (!save.isPending) onClose(); }} footer={<><Button variant="secondary" disabled={save.isPending} onClick={onReset}>Change file</Button><Button loading={save.isPending} disabled={!canSave} onClick={submit}>{save.isPending ? "Saving…" : saveLabel}</Button></>}>
     <fieldset disabled={save.isPending} className="min-w-0 space-y-4">
       <div className="text-[13px] text-mute"><p className="break-all"><strong className="text-ink">{upload.venue.name}</strong> · {upload.filename}</p>{data.stores.length > 0 && <p className="mt-1">Store on report: {data.stores.join(", ")}</p>}{upload.source !== "csv" && <p className="mt-1">Read by AI. Compare the products and amounts with the original before saving.</p>}</div>
       <div className="rounded-[10px] border border-line bg-paper-2/70 p-3 text-[13px]">
@@ -144,30 +197,46 @@ function SalesReview({ upload, data, onClose, onDone, onReset }: { upload: Uploa
         {isDate(fallback) && <label className={check}><input type="checkbox" aria-label="Confirm sale date" checked={confirmedDate === fallback} onChange={(e) => setConfirmedDate(e.target.checked ? fallback : "")} /> I confirm {shortDate(fallback)} is the sale date for lines without a date.</label>}
       </div>}
       {!!warnings.length && <ul className="space-y-1 rounded-[10px] bg-amber-soft p-3 text-[12.5px] text-ink">{warnings.map((w) => <li className="flex items-start gap-2" key={w}><AlertTriangle className="mt-0.5 size-4 shrink-0" />{w}</li>)}</ul>}
+      {(flagged.length > 0 || flaggedOnly || excluded.length > 0) && <div className="space-y-2 rounded-[10px] border border-line p-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant={!flaggedOnly ? "ink" : "secondary"} aria-pressed={!flaggedOnly} onClick={() => { setFlaggedOnly(false); setPage(0); }}>All lines ({rows.length})</Button>
+          <Button size="sm" variant={flaggedOnly ? "ink" : "secondary"} aria-pressed={flaggedOnly} onClick={() => { setFlaggedOnly(true); setPage(0); }}>Flagged only ({flagged.length})</Button>
+        </div>
+        {flaggedIncluded.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2">
+          <p>{invalid > 0 ? <strong className="text-cinnabar">{invalid} {invalid === 1 ? "line needs" : "lines need"} correction. </strong> : null}{flaggedIncluded.length} included {flaggedIncluded.length === 1 ? "line flagged" : "lines flagged"} for review.</p>
+          <Button size="sm" variant="secondary" disabled={!canSkip} onClick={skipFlagged}>Skip flagged &amp; save</Button>
+          {flaggedIncluded.length === included.length && <p className="w-full text-mute">Every included line is flagged. Correct or verify at least one line to save.</p>}
+        </div>}
+        {excluded.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2">
+          <output><strong>{excluded.length} skipped.</strong> These lines won’t be saved or counted in totals.</output>
+          <Button size="sm" variant="secondary" onClick={() => downloadSkipped(upload, excluded.map(({ i, r, parsed, descriptions }) => ({ i, r, date: parsed.date, reasons: descriptions })))}>Download skipped CSV</Button>
+        </div>}
+      </div>}
       <div className="space-y-2">
-        {rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((r, offset) => {
-          const i = page * PAGE_SIZE + offset, n = i + 1;
-          return <div key={i} className="rounded-[10px] border border-line px-3 py-2.5">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-[12px] text-mute">Line {n} {placeholderLine(r.name) && <Pill tone="amber">POS placeholder</Pill>}</span><label className={check}><input type="checkbox" aria-label={`Include line ${n}`} checked={r.included} onChange={(e) => edit(i, { included: e.target.checked })} /> Include line {n}</label></div>
+        {flaggedOnly && !shownRows.length && <p className="text-[13px] text-mute">No flagged lines. Switch to All lines to see the full report.</p>}
+        {shownRows.slice(shownPage * PAGE_SIZE, (shownPage + 1) * PAGE_SIZE).map(({ r, i, fields, blocking, descriptions }) => {
+          const n = i + 1;
+          return <div key={i} onFocusCapture={() => setFocusedLine(i)} onBlurCapture={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusedLine(null); }} className={`rounded-[10px] border px-3 py-2.5 ${r.included && blocking ? "border-cinnabar/55" : "border-line"}`}>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2 text-[12px] text-mute">Line {n} {descriptions.length > 0 && <Pill tone="amber">{blocking ? "Needs correction" : "Check this line"}</Pill>}</span><label className={check}><input type="checkbox" aria-label={`Include line ${n}`} checked={r.included} onChange={(e) => edit(i, { included: e.target.checked })} /> Include line {n}</label></div>
+            {descriptions.length > 0 && <ul id={`product-line-issues-${n}`} className={`mb-2 list-inside list-disc text-[12px] ${r.included && blocking ? "text-cinnabar" : "text-mute"}`}>{descriptions.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
             {r.included ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Field label="Product" className="col-span-2"><Input value={r.name} maxLength={240} aria-label={`Product ${n}`} aria-invalid={!r.name.trim() || summaryLine(r.name)} onChange={(e) => edit(i, { name: e.target.value })} /></Field>
-              <Field label="Sale date" className="col-span-2 sm:col-span-1"><Input type="date" value={r.date || fallback} aria-label={`Sale date ${n}`} onChange={(e) => edit(i, { date: e.target.value })} /></Field>
+              <Field label="Product" className="col-span-2"><Input value={r.name} maxLength={240} aria-label={`Product ${n}`} aria-invalid={fields.product} aria-describedby={fields.product ? `product-line-issues-${n}` : undefined} onChange={(e) => edit(i, { name: e.target.value })} /></Field>
+              <Field label="Sale date" className="col-span-2 sm:col-span-1"><Input type="date" value={r.date || fallback} aria-label={`Sale date ${n}`} aria-invalid={fields.date} aria-describedby={fields.date ? `product-line-issues-${n}` : undefined} onChange={(e) => edit(i, { date: e.target.value })} /></Field>
               <Field label="Group"><Select value={r.group} aria-label={`Group ${n}`} onChange={(e) => edit(i, { group: e.target.value as ProductGroup })}>{PRODUCT_GROUPS.map((g) => <option key={g} value={g}>{PRODUCT_GROUP_LABEL[g]}</option>)}</Select></Field>
-              <Field label="Menu category" className="sm:col-span-2"><Input value={r.category} maxLength={120} placeholder="Uncategorised" aria-label={`Menu category ${n}`} onChange={(e) => edit(i, { category: e.target.value })} /></Field>
-              <Field label="Quantity"><Input inputMode="decimal" value={r.quantity} aria-label={`Quantity ${n}`} aria-invalid={quantityMilli(r.quantity) == null} onChange={(e) => edit(i, { quantity: e.target.value })} /></Field>
-              <Field label="Total incl. GST"><Input inputMode="decimal" value={r.total} aria-label={`GST-inclusive total ${n}`} aria-invalid={salesCents(r.total) == null} onChange={(e) => edit(i, { total: e.target.value })} /></Field>
+              <Field label="Menu category" className="sm:col-span-2"><Input value={r.category} maxLength={120} placeholder="Uncategorised" aria-label={`Menu category ${n}`} aria-invalid={fields.category} aria-describedby={fields.category ? `product-line-issues-${n}` : undefined} onChange={(e) => edit(i, { category: e.target.value })} /></Field>
+              <Field label="Quantity"><Input inputMode="decimal" value={r.quantity} aria-label={`Quantity ${n}`} aria-invalid={fields.quantity} aria-describedby={fields.quantity ? `product-line-issues-${n}` : undefined} onChange={(e) => edit(i, { quantity: e.target.value })} /></Field>
+              <Field label="Total incl. GST"><Input inputMode="decimal" value={r.total} aria-label={`GST-inclusive total ${n}`} aria-invalid={fields.total} aria-describedby={fields.total ? `product-line-issues-${n}` : undefined} onChange={(e) => edit(i, { total: e.target.value })} /></Field>
             </div> : <div className="break-words text-[13px] text-mute">{r.name} · excluded</div>}
           </div>;
         })}
-        {pages > 1 && <div className="flex items-center justify-between gap-2"><Button size="sm" variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span className="text-[12px] text-mute">Page {page + 1} of {pages}</span><Button size="sm" variant="secondary" disabled={page === pages - 1} onClick={() => setPage(page + 1)}>Next</Button></div>}
+        {pages > 1 && <div className="flex items-center justify-between gap-2"><Button size="sm" variant="secondary" disabled={shownPage === 0} onClick={() => setPage(shownPage - 1)}>Previous</Button><span className="text-[12px] text-mute">Page {shownPage + 1} of {pages}</span><Button size="sm" variant="secondary" disabled={shownPage === pages - 1} onClick={() => setPage(shownPage + 1)}>Next</Button></div>}
       </div>
       {!included.length && <p className="text-[13px] text-cinnabar">Include at least one product line to save.</p>}
-      {!!invalid && <p className="text-[13px] text-cinnabar">{invalid} included {invalid === 1 ? "line needs" : "lines need"} a valid product name, sale date, quantity and GST-inclusive amount.</p>}
       {dates.length > SALES_DAY_LIMIT && <p className="text-[13px] text-cinnabar">Use at most {SALES_DAY_LIMIT} sale dates per import.</p>}
       {canCheck && dates.length > 0 && existing.isFetching && <p className="text-[13px] text-mute">Checking for earlier imports…</p>}
       {existing.isError && <div><ErrorNote error={existing.error} /><Button variant="secondary" size="sm" onClick={() => void existing.refetch()}>Check again</Button></div>}
       <label className={check}><input type="checkbox" aria-label="Confirm product report review" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} /> I’ve checked the products, quantities, dates and GST-inclusive totals for this venue.</label>
-      {!!conflicts.length && <label className={`${check} rounded-[10px] bg-amber-soft p-3`}><input type="checkbox" aria-label="Confirm replacement of existing reports" checked={confirmedReplace === signature} onChange={(e) => setConfirmedReplace(e.target.checked ? signature : "")} /> <span>Replace the existing report{conflicts.length === 1 ? "" : "s"} for {conflicts.map((r) => shortDate(r.date)).join(", ")}. This replaces all product lines on those dates for {upload.venue.shortName}.</span></label>}
+      {!!conflicts.length && <label className={`${check} rounded-[10px] bg-amber-soft p-3`}><input type="checkbox" aria-label="Confirm replacement of existing reports" checked={confirmedReplace === signature} onChange={(e) => setConfirmedReplace(e.target.checked ? signature : "")} /> <span>Replace the existing report{conflicts.length === 1 ? "" : "s"} for {conflicts.map((r) => shortDate(r.date)).join(", ")}. This replaces all product lines on those dates for {upload.venue.shortName}.{excluded.length > 0 && " Only the included lines will remain; skipped lines are not carried over from the old report."}</span></label>}
       {save.isError && <div role="alert"><ErrorNote error={save.error} /></div>}
     </fieldset>
   </Modal>;
