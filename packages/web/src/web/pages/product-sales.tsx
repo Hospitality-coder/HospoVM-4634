@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearch } from "wouter";
 import { CalendarDays, ChartNoAxesColumnDecreasing, Package, Upload } from "lucide-react";
 import { Locked } from "@/components/locked";
 import { ProductSalesImport } from "@/components/product-sales-import";
@@ -33,7 +34,15 @@ export default function ProductSalesPage() {
 function ProductRanking() {
   const { venues, venueId, setVenueId } = useVenue();
   const mayEdit = useCan()("sales", "edit");
-  const [date, setDate] = useState(todayISO);
+  const search = useSearch();
+  const [date, setDate] = useState(() => {
+    const selected = new URLSearchParams(search).get("date");
+    if (selected && /^\d{4}-\d{2}-\d{2}$/.test(selected)) {
+      const millis = Date.parse(selected);
+      if (Number.isFinite(millis) && new Date(millis).toISOString().slice(0, 10) === selected) return selected;
+    }
+    return todayISO();
+  });
   const [period, setPeriod] = useState<Period>("day");
   const [group, setGroup] = useState<ProductGroup | "">("");
   const [category, setCategory] = useState("");

@@ -1,12 +1,14 @@
+import { useState } from "react";
 import { Link } from "wouter";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, CalendarClock, ClipboardCheck, GraduationCap, PackageOpen, Route as RouteIcon, ShieldAlert, Users, Megaphone, ArrowUpRight, Plane } from "lucide-react";
+import { CalendarClock, ChartNoAxesColumnDecreasing, ClipboardCheck, GraduationCap, Route as RouteIcon, ShieldAlert, Users, Megaphone, ArrowUpRight, Plane } from "lucide-react";
 import { useDashboard } from "@/queries/dashboard";
-import { useMe } from "@/lib/me";
+import { useProductSales } from "@/queries/product-sales";
+import { useCan, useMe } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
-import { addDays, aud, dayLabel, todayISO, daysUntil, greeting, pct, shortDate, timeAgo } from "@/lib/format";
+import { addDays, aud, dayLabel, todayISO, daysUntil, greeting, num, pct, shortDate, timeAgo } from "@/lib/format";
 import { NotificationsNudge } from "@/components/notifications";
-import { Avatar, Card, CardHeader, Empty, ErrorNote, Loading, PageHeader, Pill, Progress, Reveal, Stat } from "@/components/ui/kit";
+import { Avatar, Card, CardHeader, Empty, ErrorNote, Input, Loading, PageHeader, Pill, Progress, Reveal, Stat } from "@/components/ui/kit";
 
 const VENUE_COLORS: Record<string, string> = { "south-yarra": "#D7261E", cbd: "#B8924A", davids: "#160F3F" };
 const colorFor = (v: { slug: string }) => VENUE_COLORS[v.slug] ?? "#2F6B57";
@@ -42,6 +44,7 @@ type D = NonNullable<ReturnType<typeof useDashboard>["data"]>;
 
 function Body({ d }: { d: D }) {
   const me = useMe();
+  const canViewSales = useCan()("sales");
   const vName = (id: number) => d.venues.find((v) => v.id === id)?.shortName ?? "";
   const s = d.sales;
   const wk = s ? delta(s.week, s.lastWeek) : null;
@@ -238,30 +241,8 @@ function Body({ d }: { d: D }) {
           </Reveal>
         )}
 
-        {d.lowStock && (
-          <Reveal i={9}>
-            <Card className="h-full">
-              <CardHeader eyebrow="Below par" title="Low stock" action={<Pill tone={d.lowStock.length ? "amber" : "jade"}>{d.lowStock.length}</Pill>} />
-              <div className="scroll-thin max-h-[300px] overflow-y-auto px-5 pb-4">
-                {d.lowStock.length === 0 ? (
-                  <Empty title="All stocked" icon={<PackageOpen className="size-5" />} />
-                ) : (
-                  d.lowStock.slice(0, 12).map((l, i) => (
-                    <div key={i} className="flex items-center gap-3 border-b border-line/70 py-2.5 last:border-0">
-                      <AlertTriangle className="size-4 shrink-0 text-amber" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[13px] font-medium">{l.name}</div>
-                        <div className="text-[11.5px] text-mute">{vName(l.venueId)}</div>
-                      </div>
-                      <span className="tnum text-[12px] text-mute">
-                        {l.onHand}/{l.par} {l.unit}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Card>
-          </Reveal>
+        {canViewSales && (
+          <Reveal i={9}><DailyTopProducts today={d.today} /></Reveal>
         )}
 
         {d.expiring && (
@@ -344,5 +325,47 @@ function Body({ d }: { d: D }) {
         )}
       </div>
     </div>
+  );
+}
+
+function DailyTopProducts({ today }: { today: string }) {
+  const { venues, venueId } = useVenue();
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const date = selectedDate ?? today;
+  const q = useProductSales(venueId, date, "day");
+  const reported = q.data?.coverage.length ?? 0;
+  const rows = q.data?.rows.slice(0, 5) ?? [];
+  return (
+    <Card className="h-full" data-testid="daily-top-products">
+      <CardHeader eyebrow="Daily sales · By quantity" title="Top Selling Products" />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-2">
+        <Input aria-label="Top products sale date" className="h-8 w-auto" type="date" value={date} onChange={(event) => {
+          const value = event.currentTarget.value;
+          if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setSelectedDate(value);
+        }} />
+        <Link href={`/inventory?date=${date}`} className="text-[12px] text-mute hover:text-ink">Full ranking</Link>
+      </div>
+      <div className="px-5 pb-4">
+        {q.isLoading ? <Loading className="py-8" label="Loading daily product sales…" /> : q.isError ? <ErrorNote error={q.error} /> : !reported ? (
+          <Empty title="No report for this day" body="Daily rankings appear once a product sales report is imported." icon={<ChartNoAxesColumnDecreasing className="size-5" />} />
+        ) : (
+          <>
+            {venueId === null && venues.length > 1 && <p className="py-1.5 text-[11.5px] text-mute">{reported} of {venues.length} venues reported</p>}
+            {rows.length === 0 ? <Empty title="No products in this report" /> : <ol className="divide-y divide-line/70">
+              {rows.map((row, i) => (
+                <li key={JSON.stringify([row.group, row.category, row.name])} className="flex items-center gap-3 py-2.5">
+                  <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-paper-2 text-[11px] font-semibold text-mute">{i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="break-words text-[13px] font-medium">{row.name}</div>
+                    <div className="break-words text-[11.5px] text-mute">{row.category}</div>
+                  </div>
+                  <span className="shrink-0 text-right text-[12px] font-medium tabular-nums">{num(row.quantityMilli / 1000, 3)} sold</span>
+                </li>
+              ))}
+            </ol>}
+          </>
+        )}
+      </div>
+    </Card>
   );
 }
