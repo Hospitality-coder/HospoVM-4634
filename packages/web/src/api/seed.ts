@@ -20,7 +20,7 @@ const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 
 async function wipe() {
   const tables = [
-    "onboarding_progress", "onboarding_assignments", "onboarding_steps", "onboarding_journeys",
+    "onboarding_progress", "onboarding_assignments", "onboarding_history", "onboarding_steps", "onboarding_journeys",
     "messages", "chat_members", "chat_groups", "announcement_reads", "announcements", "sop_docs", "sop_channels",
     "checklist_runs", "checklists", "events", "daily_sales", "integrations",
     "module_completions", "course_assignments", "course_modules", "courses", "certifications",
@@ -111,8 +111,8 @@ async function main() {
   /* Onboarding journeys */
   const jIds: number[] = [];
   const stepIds: Record<number, number[]> = {};
-  for (const j of JOURNEYS) {
-    const [row] = await db.insert(s.onboardingJourneys).values({ name: j.name, description: j.description, color: j.color }).returning();
+  for (const [i, j] of JOURNEYS.entries()) {
+    const [row] = await db.insert(s.onboardingJourneys).values({ name: j.name, description: j.description, color: j.color, stageOrder: i === 0 ? 1 : 0 }).returning();
     jIds.push(row.id);
     const steps = await db.insert(s.onboardingSteps).values(j.steps.map((st, i) => ({
       journeyId: row.id, sortOrder: i, type: st.type, title: st.title, body: st.body, links: st.links ?? [],

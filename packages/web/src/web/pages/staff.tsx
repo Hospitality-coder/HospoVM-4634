@@ -84,7 +84,7 @@ export default function Staff() {
                     )}
                     {s.onboarding && s.onboarding !== "approved" && (
                       <Pill tone={s.onboarding === "awaiting_approval" ? "gold" : "navy"}>
-                        <RouteIcon className="size-3" /> {s.onboarding === "awaiting_approval" ? "Awaiting approval" : "Onboarding"}
+                        <RouteIcon className="size-3" /> {s.onboarding === "awaiting_approval" ? "Awaiting approval" : "Journey in progress"}
                       </Pill>
                     )}
                   </div>

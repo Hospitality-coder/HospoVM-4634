@@ -13,6 +13,7 @@ export const NAV: NavGroup[] = [
     title: "Overview",
     items: [
       { label: "Group Dashboard", href: "/", icon: LayoutDashboard, module: "dashboard" },
+      { label: "My Journey", href: "/onboarding", icon: RouteIcon },
       { label: "Sales & Revenue", href: "/sales", icon: BadgeDollarSign, module: "sales" },
     ],
   },
@@ -22,7 +23,7 @@ export const NAV: NavGroup[] = [
       { label: "Roster", href: "/roster", icon: CalendarDays, module: "roster" },
       { label: "Request Holiday", href: "/leave", icon: Plane, module: "leave" },
       { label: "Staff & Progress", href: "/staff", icon: Users, module: "staff" },
-      { label: "Onboarding Tracker", href: "/onboarding/review", icon: RouteIcon, module: "onboarding" },
+      { label: "Journey Tracker", href: "/onboarding/review", icon: RouteIcon, module: "onboarding" },
       { label: "Training", href: "/training", icon: GraduationCap, module: "training" },
       { label: "Compliance", href: "/compliance", icon: ShieldCheck, module: "compliance" },
     ],
@@ -47,7 +48,7 @@ export const NAV: NavGroup[] = [
     title: "Admin",
     items: [
       { label: "Users & Access", href: "/admin/users", icon: UserCog, adminOnly: true },
-      { label: "Onboarding Builder", href: "/admin/onboarding", icon: Workflow, adminOnly: true },
+      { label: "Journey Builder", href: "/admin/onboarding", icon: Workflow, adminOnly: true },
       { label: "Search & Ask AI", href: "/admin/help", icon: Search, adminOnly: true },
       { label: "Group Settings", href: "/admin/settings", icon: Settings2, adminOnly: true },
       { label: "Integrations", href: "/admin/integrations", icon: Plug, module: "integrations" },

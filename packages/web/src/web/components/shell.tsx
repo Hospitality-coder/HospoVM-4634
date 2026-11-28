@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Lock, LogOut, Menu, X, ChevronDown, Route as RouteIcon, Building2 } from "lucide-react";
+import { Lock, LogOut, Menu, X, ChevronDown, Building2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/lib/me";
@@ -18,6 +18,8 @@ function useVisibleNav() {
     title: g.title,
     items: g.items
       .map((i): (NavItem & { locked?: boolean }) | null => {
+        if (i.href === "/onboarding") return me.role === "staff" || me.onboarding ? i : null;
+        if (i.href === "/onboarding/review" && me.role === "staff") return null;
         if (i.adminOnly) return me.role === "admin" ? i : null;
         if (!i.module) return i;
         if (i.alternateModule && enabled[i.alternateModule] !== false && me.perms[i.alternateModule] !== "none") return i;
@@ -31,12 +33,6 @@ function useVisibleNav() {
       .filter((x): x is NavItem & { locked?: boolean } => !!x),
   })).filter((g) => g.items.length);
 
-  if (me.onboarding) {
-    groups.unshift({
-      title: "My journey",
-      items: [{ label: me.onboardingLocked ? "My Onboarding" : "My Journey", href: "/onboarding", icon: RouteIcon }],
-    });
-  }
   return groups;
 }
 

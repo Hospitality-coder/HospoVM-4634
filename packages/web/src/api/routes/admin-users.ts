@@ -4,7 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import {
-  user, account, session, profiles, userVenues, permissions, onboardingAssignments, onboardingProgress, onboardingJourneys, pushSubscriptions,
+  user, account, session, profiles, userVenues, permissions, onboardingAssignments, onboardingSteps, onboardingJourneys, pushSubscriptions,
 } from "../database/schema";
 import { getPasswordPolicy, setPasswords } from "../lib/passwords";
 import { MIN_PASSWORD } from "../../shared/passwords";
@@ -13,6 +13,8 @@ import { auth } from "../auth";
 import { needAdmin, computePerms, can } from "../lib/permissions";
 import { MODULE_KEYS, type Role } from "../../shared/modules";
 import { INTERNAL_EMAIL_DOMAIN, isValidLoginName, normalizeLoginName, publicEmail, tidyName } from "../../shared/identity";
+
+import { journeyPosition, matchingJourneyStages } from "../../shared/journey-position";
 
 const optionalEmail = z.union([z.literal(""), z.string().email()]).nullish();
 
@@ -60,7 +62,6 @@ const profileFields = {
   employmentType: z.string().optional(),
   startDate: z.string().nullish(),
   venueIds: z.array(z.number()),
-  journeyId: z.number().nullish(),
 };
 
 async function setVenues(userId: string, venueIds: number[]) {
@@ -68,22 +69,16 @@ async function setVenues(userId: string, venueIds: number[]) {
   if (venueIds.length) await db.insert(userVenues).values(venueIds.map((venueId) => ({ userId, venueId })));
 }
 
-async function setJourney(userId: string, journeyId: number | null | undefined) {
-  if (journeyId === undefined) return;
-  const [cur] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, userId));
-  if (journeyId === null) {
-    if (cur) await db.delete(onboardingAssignments).where(eq(onboardingAssignments.userId, userId));
-    return;
-  }
-  if (cur?.journeyId === journeyId) return;
-  await db.delete(onboardingProgress).where(eq(onboardingProgress.userId, userId));
-  await db
-    .insert(onboardingAssignments)
-    .values({ userId, journeyId, status: "in_progress" })
-    .onConflictDoUpdate({
-      target: onboardingAssignments.userId,
-      set: { journeyId, status: "in_progress", approvedAt: null, approvedBy: null, startedAt: new Date() },
-    });
+async function assignStartingJourney(userId: string, input: { journeyId?: number | null; role: Role; position: string; venueIds: number[] }) {
+  if (input.journeyId == null) return;
+  await db.transaction(async (tx) => {
+    const starts = await tx.select().from(onboardingJourneys).where(and(eq(onboardingJourneys.active, true), eq(onboardingJourneys.stageOrder, 1)));
+    const [start] = matchingJourneyStages(starts, input.venueIds[0] ?? null, journeyPosition(input.role, input.position));
+    if (input.role === "admin" || !start || start.id !== input.journeyId || !(await tx.$count(onboardingSteps, eq(onboardingSteps.journeyId, start.id)))) {
+      throw new ORPCError("CONFLICT", { message: "Select the available onboarding start for this person's primary venue and position." });
+    }
+    await tx.insert(onboardingAssignments).values({ userId, journeyId: start.id, status: "in_progress", isOnboarding: true, stageOrder: 1 });
+  });
 }
 
 export const adminUsers = {
@@ -124,7 +119,7 @@ export const adminUsers = {
   }),
 
   create: member
-    .input(z.object({ email: optionalEmail, password: passwordZ, requireChange: z.boolean().optional(), ...profileFields }))
+    .input(z.object({ email: optionalEmail, password: passwordZ, requireChange: z.boolean().optional(), journeyId: z.number().int().positive().nullish(), ...profileFields }))
     .handler(async ({ context, input }) => {
       needAdmin(context.me);
       const requireChange = input.requireChange ?? (await getPasswordPolicy()).requireChange;
@@ -145,7 +140,7 @@ export const adminUsers = {
           avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: requireChange,
         });
         await setVenues(id, input.venueIds);
-        if (input.role === "staff") await setJourney(id, input.journeyId ?? null);
+        await assignStartingJourney(id, input);
       } catch (e) {
         await db.delete(user).where(eq(user.id, id)); // don't leave a half-made account behind
         throw e;
@@ -176,7 +171,6 @@ export const adminUsers = {
         })
         .where(eq(profiles.userId, input.id));
       await setVenues(input.id, input.venueIds);
-      await setJourney(input.id, input.role === "staff" ? (input.journeyId ?? null) : null);
       return { ok: true };
     }),
 

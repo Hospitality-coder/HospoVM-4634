@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, RotateCcw, Undo2, ShieldCheck, Route as RouteIcon } from "lucide-react";
-import { useApproveOnboarding, useOnboardingQueue, useOnboardingReview, useRestartOnboarding, useSendBack } from "@/queries/onboarding";
+import { useApproveOnboarding, useAssignJourney, useOnboardingQueue, useOnboardingReview, useRestartOnboarding, useSendBack } from "@/queries/onboarding";
 import { useCan } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
 import { shortDate, timeAgo } from "@/lib/format";
@@ -10,33 +10,34 @@ import { Avatar, Button, Card, Empty, ErrorNote, Field, Loading, Modal, PageHead
 const STATUS = {
   awaiting_approval: { label: "Awaiting approval", tone: "gold" as const },
   in_progress: { label: "In progress", tone: "navy" as const },
+  unassigned: { label: "Unassigned", tone: "mute" as const },
   approved: { label: "Approved", tone: "jade" as const },
 };
 
 export default function OnboardingReview() {
   const q = useOnboardingQueue();
   const { venues } = useVenue();
-  const [tab, setTab] = useState<"open" | "approved">("open");
+  const [tab, setTab] = useState<"open" | "approved" | "unassigned">("open");
   const [userId, setUserId] = useState<string | null>(null);
   const [venueFilter, setVenueFilter] = useState("");
   const groups = [...venues.map((v) => ({ id: v.id, name: v.name })), { id: null, name: "No primary venue shown" }];
   const inVenue = (q.data ?? []).filter((r) => !venueFilter || String(r.primaryVenueId ?? "unassigned") === venueFilter);
-  const list = inVenue.filter((r) => (tab === "open" ? r.status !== "approved" : r.status === "approved"));
+  const list = inVenue.filter((r) => (tab === "open" ? r.status === "in_progress" || r.status === "awaiting_approval" : r.status === tab));
   const awaiting = inVenue.filter((r) => r.status === "awaiting_approval").length;
 
   return (
     <div>
       <PageHeader
         eyebrow="People"
-        title="Onboarding Tracker"
-        subtitle="New starters on their path. Approve to unlock the full app."
-        actions={<Tabs value={tab} onChange={setTab} items={[{ value: "open", label: `Active${awaiting ? ` · ${awaiting} to approve` : ""}` }, { value: "approved", label: "Approved" }]} />}
+        title="Journey Tracker"
+        subtitle="Review current journeys and manually assign the next stage after approval."
+        actions={<Tabs value={tab} onChange={setTab} items={[{ value: "open", label: `Active${awaiting ? ` · ${awaiting} to approve` : ""}` }, { value: "approved", label: "Approved" }, { value: "unassigned", label: "Unassigned" }]} />}
       />
       <div className="mb-4 max-w-xs"><Field label="Primary venue"><Select aria-label="Primary venue" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}><option value="">All venues</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}<option value="unassigned">No primary venue shown</option></Select></Field></div>
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
       {q.data && list.length === 0 && (
-        <Card><Empty icon={<RouteIcon className="size-5" />} title={tab === "open" ? "No one onboarding right now" : "No approvals yet"} body="Assign a journey when you create a staff account in Users & Access." /></Card>
+        <Card><Empty icon={<RouteIcon className="size-5" />} title={tab === "open" ? "No active journeys" : tab === "approved" ? "No approved journeys" : "No unassigned team members"} body="Change the primary venue filter to see more team members." /></Card>
       )}
       <div className="space-y-6">{groups.map((group) => {
         const rows = list.filter((r) => r.primaryVenueId === group.id);
@@ -60,7 +61,8 @@ export default function OnboardingReview() {
                     </div>
                     <Pill tone={s.tone}>{s.label}</Pill>
                   </div>
-                  <div className="mt-4 text-[11.5px] text-mute">{r.journey}</div>
+                  {r.journey && <>
+                  <div className="mt-4 text-[11.5px] text-mute">Stage {r.stageOrder} · {r.journey}</div>
                   <div className="mt-1 flex items-center gap-3">
                     <Progress value={r.total ? (r.done / r.total) * 100 : 0} />
                     <span className="tnum text-[12px] font-medium">
@@ -68,8 +70,9 @@ export default function OnboardingReview() {
                     </span>
                   </div>
                   <div className="mt-3 text-[12px] text-mute">
-                    {r.status === "approved" ? `Approved ${shortDate(r.approvedAt)}` : r.current ? `Up next: ${r.current}` : "All steps done"} · started {timeAgo(r.startedAt)}
+                    {r.status === "approved" ? `Approved ${shortDate(r.approvedAt)}` : r.current ? `Up next: ${r.current}` : "Required steps complete"} · started {timeAgo(r.startedAt)}
                   </div>
+                  </>}
                 </Card>
               </button>
             </Reveal>
@@ -87,30 +90,41 @@ function ReviewModal({ userId, onClose }: { userId: string; onClose: () => void 
   const q = useOnboardingReview(userId);
   const can = useCan();
   const approve = useApproveOnboarding();
+  const assign = useAssignJourney();
   const sendBack = useSendBack();
   const restart = useRestartOnboarding();
   const [backStep, setBackStep] = useState<number | null>(null);
   const [note, setNote] = useState("");
   const editor = can("onboarding", "edit");
   const d = q.data;
+  const target = d?.journey ? { userId, journeyId: d.journey.id } : null;
+  const next = d?.next;
+  const busy = approve.isPending || sendBack.isPending || restart.isPending || assign.isPending;
 
   return (
     <Modal
       open
       onClose={onClose}
       wide
-      eyebrow={d?.journey?.name ?? "Onboarding"}
+      eyebrow={d?.journey ? `Stage ${d.stageOrder} · ${d.journey.name}` : "Journey Tracker"}
       title={d?.user?.name ?? "Review"}
       footer={
-        d && editor ? (
+        d ? (
           <>
-            <Button variant="ghost" className="mr-auto" icon={<RotateCcw className="size-4" />} loading={restart.isPending} onClick={() => confirm("Restart this journey from step 1? All progress is cleared.") && restart.mutate({ userId }, { onSuccess: onClose })}>
-              Restart
-            </Button>
+            {editor && target && d.status !== "approved" && (
+              <Button variant="ghost" className="mr-auto" icon={<RotateCcw className="size-4" />} loading={restart.isPending} disabled={busy} onClick={() => confirm("Restart the current journey? Only this journey’s step progress is cleared. Earlier stages and training course progress are kept.") && restart.mutate(target, { onSuccess: onClose })}>
+                Restart
+              </Button>
+            )}
             <Button variant="ghost" onClick={onClose}>Close</Button>
-            {d.status !== "approved" && (
-              <Button variant="jade" icon={<ShieldCheck className="size-4" />} loading={approve.isPending} disabled={d.status !== "awaiting_approval"} onClick={() => approve.mutate({ userId }, { onSuccess: onClose })}>
-                Approve & unlock
+            {editor && target && d.status !== "approved" && (
+              <Button variant="jade" icon={<ShieldCheck className="size-4" />} loading={approve.isPending} disabled={busy || d.status !== "awaiting_approval"} onClick={() => approve.mutate(target)}>
+                {d.unlocksStaff ? "Approve & unlock" : "Approve"}
+              </Button>
+            )}
+            {editor && next && (
+              <Button loading={assign.isPending} disabled={busy} onClick={() => assign.mutate({ userId, journeyId: next.id }, { onSuccess: onClose })}>
+                {d.status === "unassigned" ? "Assign onboarding" : `Assign stage ${next.stageOrder}`}
               </Button>
             )}
           </>
@@ -122,6 +136,19 @@ function ReviewModal({ userId, onClose }: { userId: string; onClose: () => void 
       {d && (
         <div className="space-y-2">
           {d.status === "in_progress" && <p className="mb-3 text-[12.5px] text-mute">Approval is available once every required step is complete.</p>}
+          {d.history.length > 0 && (
+            <div className="rounded-[12px] border border-line p-3.5">
+              <div className="eyebrow mb-1.5">Previously approved</div>
+              {d.history.map((h) => <div key={h.id} className="text-[12.5px] text-mute">Stage {h.stageOrder} · {h.name}{h.approvedAt ? ` · ${shortDate(h.approvedAt)}` : ""}</div>)}
+            </div>
+          )}
+          {(d.status === "unassigned" || d.status === "approved") && (
+            <div className="rounded-[12px] border border-line bg-paper-2/50 p-3.5">
+              <div className="eyebrow mb-1.5">{d.status === "unassigned" ? "Onboarding start" : "Next stage"}</div>
+              <div className="text-[13.5px] font-medium">{next ? `Stage ${next.stageOrder} · ${next.name}` : "No matching stage ready to assign"}</div>
+              {next && <p className="mt-1 text-[12px] text-mute">{next.stageOrder === 1 ? "For staff, access stays restricted until onboarding is approved." : "This career stage won't restrict app access."}</p>}
+            </div>
+          )}
           {d.steps.map((s, i) => (
             <div key={s.id} className="rounded-[12px] border border-line p-3.5">
               <div className="flex items-center gap-3">
@@ -150,7 +177,7 @@ function ReviewModal({ userId, onClose }: { userId: string; onClose: () => void 
                   <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What needs redoing? They'll see this note on the step." className="min-h-[70px]" />
                   <div className="flex justify-end gap-2">
                     <Button size="sm" variant="ghost" onClick={() => setBackStep(null)}>Cancel</Button>
-                    <Button size="sm" loading={sendBack.isPending} disabled={!note.trim()} onClick={() => sendBack.mutate({ userId, stepId: s.id, note }, { onSuccess: () => setBackStep(null) })}>
+                    <Button size="sm" loading={sendBack.isPending} disabled={busy || !note.trim()} onClick={() => target && sendBack.mutate({ ...target, stepId: s.id, note }, { onSuccess: () => setBackStep(null) })}>
                       Send back with note
                     </Button>
                   </div>

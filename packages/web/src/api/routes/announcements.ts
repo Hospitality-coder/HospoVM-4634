@@ -20,7 +20,7 @@ async function audienceFor(venueId: number | null, excludeId: string) {
     const atVenue = p.role === "admin" || !venueId || uv.some((u) => u.userId === p.userId && u.venueId === venueId);
     if (!atVenue) continue;
     const a = ob.find((o) => o.userId === p.userId);
-    const locked = p.role === "staff" && !!a && a.status !== "approved";
+    const locked = p.role === "staff" && !!a?.isOnboarding && a.status !== "approved";
     const perms = await computePerms(p.userId, p.role as Role, locked);
     if (perms.announcements !== "none") out.push(p.userId);
   }

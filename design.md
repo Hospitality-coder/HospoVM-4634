@@ -46,3 +46,4 @@ Venue accent: Oriental Teahouse venues → cinnabar; David's → navy (with red 
 
 ## Motion
 Staggered fade-up on page load (motion, 40ms stagger). Path nodes pop in sequence. No gratuitous hover animation.
+- Progressive journeys use the existing cards, tracker tabs and venue filters. Show a stage number and distinguish the first Onboarding stage from later Career stages. Put My Journey immediately under Group Dashboard in the Overview navigation; keep the staff view focused on their one assigned journey.

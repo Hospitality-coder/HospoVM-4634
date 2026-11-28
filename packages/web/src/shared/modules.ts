@@ -25,7 +25,7 @@ export const MODULES: ModuleDef[] = [
   { key: "roster", label: "Roster", group: "People", viewMeans: "See published roster", editMeans: "Build & publish roster" },
   { key: "leave", label: "Request Holiday", group: "People", viewMeans: "Request own leave", editMeans: "Approve team leave" },
   { key: "staff", label: "Staff Directory & Progress", group: "People", viewMeans: "Browse team & progress", editMeans: "Update milestones & profiles" },
-  { key: "onboarding", label: "Onboarding Tracker", group: "People", viewMeans: "See new starters", editMeans: "Approve onboarding" },
+  { key: "onboarding", label: "Journey Tracker", group: "People", viewMeans: "Review current stages", editMeans: "Assign and approve journeys" },
   { key: "training", label: "Training", group: "People", viewMeans: "Take courses", editMeans: "Build & assign courses" },
   { key: "compliance", label: "Compliance & Certificates", group: "People", viewMeans: "See own certificates", editMeans: "Manage all certificates" },
   { key: "inventory", label: "Inventory & Stock", group: "Operations", viewMeans: "See stock levels", editMeans: "Counts, receiving, wastage" },

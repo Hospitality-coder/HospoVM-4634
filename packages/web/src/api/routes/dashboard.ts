@@ -6,12 +6,13 @@ import {
   venues, dailySales, shifts, profiles, user, stockLevels, inventoryItems, events, certifications, userVenues,
   onboardingAssignments, leaveRequests, checklists, checklistRuns, announcements, courseAssignments, courseModules, moduleCompletions,
 } from "../database/schema";
-import { can, scopeVenues } from "../lib/permissions";
+import { can, need, scopeVenues } from "../lib/permissions";
 import { today, addDays, shiftHours } from "../lib/dates";
 
 export const dashboard = {
   group: member.input(z.object({ venueId: z.number().nullish() })).handler(async ({ context, input }) => {
     const me = context.me;
+    need(me, "dashboard", "view");
     const ids = scopeVenues(me, input.venueId ?? null);
     const safeIds = ids.length ? ids : [-1];
     const t = today();
@@ -103,12 +104,14 @@ export const dashboard = {
         .sort((a, b) => (a.expiresAt ?? "").localeCompare(b.expiresAt ?? ""));
     }
 
-    /* Onboarding */
+    /* Journey reviews */
     let awaiting = 0;
-    if (can(me, "onboarding", "view")) {
+    if (me.role !== "staff" && can(me, "onboarding", "view")) {
       const uv = await db.select().from(userVenues).where(inArray(userVenues.venueId, safeIds));
-      const ob = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.status, "awaiting_approval"));
-      awaiting = ob.filter((o) => me.role === "admin" || uv.some((u) => u.userId === o.userId)).length;
+      const ob = await db.select({ userId: onboardingAssignments.userId }).from(onboardingAssignments)
+        .innerJoin(profiles, eq(profiles.userId, onboardingAssignments.userId))
+        .where(and(eq(onboardingAssignments.status, "awaiting_approval"), eq(profiles.active, true), me.role === "admin" ? undefined : inArray(profiles.role, ["staff", "manager"])));
+      awaiting = ob.filter((o) => o.userId !== me.id && (me.role === "admin" && input.venueId == null || uv.some((u) => u.userId === o.userId))).length;
     }
 
     /* Leave awaiting approval */

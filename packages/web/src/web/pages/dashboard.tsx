@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CalendarClock, ChartNoAxesColumnDecreasing, ClipboardCheck, GraduationCap, Route as RouteIcon, ShieldAlert, Users, Megaphone, ArrowUpRight, Plane } from "lucide-react";
+import { useMyJourney } from "@/queries/onboarding";
 import { useDashboard } from "@/queries/dashboard";
 import { useProductSales } from "@/queries/product-sales";
 import { useCan, useMe } from "@/lib/me";
@@ -35,8 +36,25 @@ export default function Dashboard() {
       <NotificationsNudge />
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
+      {(me.role === "staff" || me.onboarding) && <MyJourneyCard />}
       {q.data && <Body d={q.data} />}
     </div>
+  );
+}
+
+function MyJourneyCard() {
+  const q = useMyJourney();
+  const current = q.data;
+  const status = current?.status === "approved" ? "Approved" : current?.status === "awaiting_approval" ? "Awaiting approval" : "In progress";
+  return (
+    <Link href="/onboarding" className="mb-5 flex items-center gap-4 rounded-[14px] border border-line bg-card px-5 py-4 transition hover:border-gold">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gold-soft text-[#7d5f26]"><RouteIcon className="size-5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-display text-[20px] font-semibold leading-tight">My Journey</span>
+        <span className="block text-[12.5px] text-mute">{q.isLoading ? "Loading your current stage…" : q.error ? "Open My Journey to try again" : current ? `Stage ${current.stageOrder} · ${current.journey?.name} · ${status}` : "No journey assigned yet"}</span>
+      </span>
+      <ArrowUpRight className="size-5 text-mute" />
+    </Link>
   );
 }
 
@@ -59,9 +77,9 @@ function Body({ d }: { d: D }) {
             </span>
             <div className="flex-1">
               <div className="font-display text-[20px] font-semibold leading-tight">
-                {d.awaiting} new starter{d.awaiting > 1 ? "s" : ""} awaiting approval
+                {d.awaiting} journey{d.awaiting > 1 ? "s" : ""} awaiting approval
               </div>
-              <div className="text-[12.5px] text-[#7d5f26]">They've finished every onboarding step — review and unlock their access.</div>
+              <div className="text-[12.5px] text-[#7d5f26]">Required steps are complete. Review them in Journey Tracker.</div>
             </div>
             <ArrowUpRight className="size-5 text-[#7d5f26]" />
           </Link>

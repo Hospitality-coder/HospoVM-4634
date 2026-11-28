@@ -49,6 +49,7 @@ function guard(Comp: ComponentType, mod?: ModuleKey, adminOnly?: boolean) {
   return function Guarded() {
     const me = useMe();
     if (adminOnly && me.role !== "admin") return <Locked reason="admin" />;
+    if (mod === "onboarding" && me.role === "staff") return <Locked reason="permission" />;
     if (mod && me.perms[mod] === "none") return <Locked reason={me.onboardingLocked ? "onboarding" : "permission"} />;
     return <Comp />;
   };

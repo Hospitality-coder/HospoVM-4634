@@ -30,16 +30,15 @@ export default function MyOnboarding() {
   if (!q.data) {
     return (
       <div>
-        <PageHeader eyebrow="Onboarding" title="No onboarding path" />
-        <Card><Empty title="You're all set" body={`${me.name.split(" ")[0]}, there's no onboarding journey assigned to you.`} /></Card>
+        <PageHeader eyebrow="Group Dashboard" title="My Journey" />
+        <Card><Empty title="No journey assigned yet" body={`${me.name.split(" ")[0]}, your current journey will appear here when a manager or admin assigns one.`} /></Card>
       </div>
     );
   }
-  return <Journey j={q.data} />;
+  return <Journey key={q.data.journey?.id} j={q.data} />;
 }
 
 function Journey({ j }: { j: J }) {
-  const me = useMe();
   const lg = useMediaQuery("(min-width: 1024px)");
   const steps = j.steps;
   const done = steps.filter((s) => s.status === "done").length;
@@ -56,8 +55,8 @@ function Journey({ j }: { j: J }) {
   return (
     <div>
       <PageHeader
-        eyebrow={`Onboarding · ${j.journey?.name ?? ""}`}
-        title={j.status === "approved" ? "Welcome to the team" : `Your path, ${me.name.split(" ")[0]}`}
+        eyebrow={`My Journey · Stage ${j.stageOrder}${j.isOnboarding ? " · Onboarding" : ""}`}
+        title={j.journey?.name ?? "My Journey"}
         subtitle={j.journey?.description ?? undefined}
         actions={
           <div className="flex items-center gap-3">
@@ -99,6 +98,7 @@ function Journey({ j }: { j: J }) {
 }
 
 function StatusBanner({ j }: { j: J }) {
+  const me = useMe();
   const returned = j.steps.filter((s) => s.status === "returned");
   if (j.status === "approved")
     return (
@@ -106,9 +106,9 @@ function StatusBanner({ j }: { j: J }) {
         <div className="ink-panel flex items-center gap-4 rounded-[14px] px-5 py-4">
           <PartyPopper className="size-6 text-gold" />
           <div>
-            <div className="font-display text-[22px] font-semibold text-white">Onboarding approved</div>
+            <div className="font-display text-[22px] font-semibold text-white">Journey approved</div>
             <div className="text-[12.5px] text-[#c9bcaa]">
-              Signed off{j.approver ? ` by ${j.approver}` : ""}{j.approvedAt ? ` on ${shortDate(j.approvedAt)}` : ""}. Everything in the menu is now unlocked.
+              Signed off{j.approver ? ` by ${j.approver}` : ""}{j.approvedAt ? ` on ${shortDate(j.approvedAt)}` : ""}. Your manager or admin will assign your next stage when it’s ready.
             </div>
           </div>
         </div>
@@ -120,8 +120,8 @@ function StatusBanner({ j }: { j: J }) {
         <div className="flex items-center gap-4 rounded-[14px] border border-gold/40 bg-gold-soft/70 px-5 py-4">
           <Hourglass className="size-6 text-[#7d5f26]" />
           <div>
-            <div className="font-display text-[22px] font-semibold">All steps complete — awaiting approval</div>
-            <div className="text-[12.5px] text-[#7d5f26]">Your manager has been notified. You'll get full access as soon as they sign off.</div>
+            <div className="font-display text-[22px] font-semibold">Required steps complete — awaiting approval</div>
+            <div className="text-[12.5px] text-[#7d5f26]">{me.onboardingLocked ? "Your onboarding is ready for review. App access unlocks after sign-off." : "Your journey is ready for review. You can keep using the app while you wait."}</div>
           </div>
         </div>
       </Reveal>
@@ -174,6 +174,7 @@ function Path({ steps, currentIdx, selected, isOpen, onSelect, finished }: { ste
         return (
           <motion.div key={s.id} className="absolute" style={{ left: `${p.x}%`, top: p.y, transform: "translate(-50%, -50%)" }} initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.08 * i + 0.15, type: "spring", stiffness: 260, damping: 18 }}>
             <button
+              aria-label={`Step ${i + 1}: ${s.title}`}
               disabled={!open}
               onClick={() => onSelect(s.id)}
               className={cn(

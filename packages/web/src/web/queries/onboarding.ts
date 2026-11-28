@@ -2,16 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { orpc } from "../lib/api";
 import { useAction } from "../lib/mutate";
 
-const keys = [orpc.onboarding.key(), orpc.onboardingAdmin.key(), orpc.dashboard.key(), orpc.staff.key()];
-export const useMyJourney = () => useQuery(orpc.onboarding.mine.queryOptions());
+const keys = [orpc.onboarding.key(), orpc.onboardingAdmin.key(), orpc.dashboard.key(), orpc.staff.key(), orpc.adminUsers.key()];
+export const useMyJourney = () => useQuery(orpc.onboarding.mine.queryOptions({ refetchOnMount: "always", refetchOnWindowFocus: "always" }));
 export const useCompleteStep = () => useAction(orpc.onboarding.completeStep.mutationOptions(), [...keys, orpc.me.key()], false);
-export const useOnboardingQueue = () => useQuery(orpc.onboarding.queue.queryOptions());
+export const useOnboardingQueue = () => useQuery(orpc.onboarding.queue.queryOptions({ refetchOnMount: "always", refetchOnWindowFocus: "always" }));
 export const useOnboardingReview = (userId: string | null) =>
-  useQuery({ ...orpc.onboarding.review.queryOptions({ input: { userId: userId ?? "" } }), enabled: !!userId });
-export const useApproveOnboarding = () => useAction(orpc.onboarding.approve.mutationOptions(), keys, "Onboarding approved — app unlocked");
+  useQuery({ ...orpc.onboarding.review.queryOptions({ input: { userId: userId ?? "" }, refetchOnMount: "always", refetchOnWindowFocus: "always" }), enabled: !!userId });
+export const useAssignJourney = () => useAction(orpc.onboarding.assign.mutationOptions(), keys, "Journey assigned");
+export const useApproveOnboarding = () => useAction(orpc.onboarding.approve.mutationOptions(), keys, "Journey approved");
 export const useSendBack = () => useAction(orpc.onboarding.sendBack.mutationOptions(), keys, "Sent back with note");
-export const useRestartOnboarding = () => useAction(orpc.onboarding.restart.mutationOptions(), keys, "Onboarding restarted");
-export const useJourneyOptions = () => useQuery(orpc.onboarding.journeys.queryOptions());
+export const useRestartOnboarding = () => useAction(orpc.onboarding.restart.mutationOptions(), keys, "Current journey restarted");
+export const useJourneyOptions = (enabled: boolean) => useQuery({ ...orpc.onboarding.journeys.queryOptions(), enabled });
 
 /* Admin builder */
 export const useJourneysAdmin = () => useQuery(orpc.onboardingAdmin.list.queryOptions());

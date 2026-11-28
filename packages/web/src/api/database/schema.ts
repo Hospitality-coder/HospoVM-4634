@@ -515,6 +515,7 @@ export const onboardingJourneys = sqliteTable("onboarding_journeys", {
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   venueId: integer("venue_id").references(() => venues.id, { onDelete: "set null" }),
   position: text("position").$type<JourneyPosition>(),
+  stageOrder: integer("stage_order").notNull().default(1),
   createdAt: ts("created_at").$defaultFn(now),
 });
 
@@ -543,6 +544,8 @@ export const onboardingAssignments = sqliteTable("onboarding_assignments", {
   journeyId: integer("journey_id")
     .notNull()
     .references(() => onboardingJourneys.id, { onDelete: "cascade" }),
+  isOnboarding: integer("is_onboarding", { mode: "boolean" }).notNull().default(true),
+  stageOrder: integer("stage_order").notNull().default(1),
   /** in_progress | awaiting_approval | approved */
   status: text("status").notNull().default("in_progress"),
   approvedBy: text("approved_by"),
@@ -550,6 +553,17 @@ export const onboardingAssignments = sqliteTable("onboarding_assignments", {
   note: text("note"),
   startedAt: ts("started_at").$defaultFn(now),
 });
+
+export const onboardingHistory = sqliteTable("onboarding_history", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  journeyId: integer("journey_id").notNull().references(() => onboardingJourneys.id, { onDelete: "restrict" }),
+  isOnboarding: integer("is_onboarding", { mode: "boolean" }).notNull(),
+  stageOrder: integer("stage_order").notNull(),
+  approvedBy: text("approved_by"),
+  approvedAt: ts("approved_at"),
+  note: text("note"),
+  startedAt: ts("started_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.journeyId] }), index("onboarding_history_journey_idx").on(t.journeyId)]);
 
 export const onboardingProgress = sqliteTable(
   "onboarding_progress",

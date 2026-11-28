@@ -6,6 +6,7 @@ import { db } from "../database";
 import { courses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingAssignments, onboardingSteps } from "../database/schema";
 import { need, can, scopeVenues, type Me } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
+import { refreshAssignment } from "../lib/onboarding";
 import { sendPush } from "../lib/push";
 import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttachments, attachmentKeys } from "../lib/attachments";
 import { computePerms } from "../lib/permissions";
@@ -119,6 +120,7 @@ export const training = {
         .insert(moduleCompletions)
         .values({ userId: context.me.id, moduleId: m.id, score })
         .onConflictDoUpdate({ target: [moduleCompletions.userId, moduleCompletions.moduleId], set: { score, completedAt: new Date() } });
+      await refreshAssignment(context.me.id);
       return { passed: true, score, correct: null };
     }),
 

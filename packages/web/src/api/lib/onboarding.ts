@@ -1,6 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../database";
-import { onboardingSteps, onboardingProgress, onboardingAssignments, courseModules, moduleCompletions } from "../database/schema";
+import { onboardingSteps, onboardingProgress, onboardingAssignments, courseModules, moduleCompletions, profiles, userVenues, user, onboardingJourneys } from "../database/schema";
+
+import { computePerms } from "./permissions";
+import { pushConfigured, sendPush } from "./push";
 
 /** Returns steps for a journey with a user's state, auto-syncing course steps. */
 export async function journeyState(userId: string, journeyId: number) {
@@ -22,13 +25,41 @@ export async function journeyState(userId: string, journeyId: number) {
   });
 }
 
-/** Moves the assignment to awaiting approval once every required step is done. */
-export async function refreshAssignment(userId: string) {
+/** Notify once per transition. The persisted queue remains available without push. */
+async function remindReviewers(userId: string, journeyId: number) {
+  if (!pushConfigured) return;
+  const [person] = await db.select({ name: user.name }).from(user).where(eq(user.id, userId));
+  const [journey] = await db.select({ name: onboardingJourneys.name }).from(onboardingJourneys).where(eq(onboardingJourneys.id, journeyId));
+  const [assignee] = await db.select({ role: profiles.role, active: profiles.active }).from(profiles).where(eq(profiles.userId, userId));
+  if (!assignee?.active) return;
+  const [active, memberships] = await Promise.all([
+    db.select({ userId: profiles.userId, role: profiles.role }).from(profiles).where(and(eq(profiles.active, true), inArray(profiles.role, ["admin", "manager"]))),
+    db.select().from(userVenues),
+  ]);
+  const staffVenues = new Set(memberships.filter((v) => v.userId === userId).map((v) => v.venueId));
+  const reviewers = await Promise.all(active.map(async (p) => {
+    if (p.userId === userId || (p.role !== "admin" && (assignee.role === "admin" || !memberships.some((v) => v.userId === p.userId && staffVenues.has(v.venueId))))) return null;
+    const perms = await computePerms(p.userId, p.role === "admin" ? "admin" : "manager", false);
+    return perms.onboarding === "edit" ? p.userId : null;
+  }));
+  await sendPush(reviewers.filter((id): id is string => !!id), {
+    title: "Journey ready for review",
+    body: `${person?.name ?? "A team member"} finished ${journey?.name ?? "their journey"}. Review it in the Journey Tracker.`,
+    url: "/onboarding/review",
+    tag: `journey-review-${userId}-${journeyId}`,
+  });
+}
+
+/** Moves the current assignment to awaiting approval once every required step is done. */
+export async function refreshAssignment(userId: string, expectedJourneyId?: number) {
   const [a] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, userId));
-  if (!a || a.status === "approved") return a?.status;
+  if (!a || a.status === "approved" || (expectedJourneyId !== undefined && a.journeyId !== expectedJourneyId)) return a?.status;
   const state = await journeyState(userId, a.journeyId);
-  const complete = state.length > 0 && state.every((s) => !s.step.required || s.status === "done");
+  const complete = state.length > 0 && state.every((s) => s.status === "done" || (!s.step.required && s.status !== "returned"));
   const next = complete ? "awaiting_approval" : "in_progress";
-  if (next !== a.status) await db.update(onboardingAssignments).set({ status: next }).where(and(eq(onboardingAssignments.userId, userId)));
+  if (next !== a.status) {
+    const changed = await db.update(onboardingAssignments).set({ status: next }).where(and(eq(onboardingAssignments.userId, userId), eq(onboardingAssignments.journeyId, a.journeyId), eq(onboardingAssignments.status, a.status))).returning({ userId: onboardingAssignments.userId });
+    if (changed.length && complete) await remindReviewers(userId, a.journeyId).catch(() => console.error("[journey] Review reminder failed; assignment remains in the queue."));
+  }
   return next;
 }

@@ -75,7 +75,7 @@ export async function loadMe(u: { id: string; name: string; email: string }): Pr
     venueIds = (await db.select().from(userVenues).where(eq(userVenues.userId, u.id))).map((v) => v.venueId);
   }
   const [ob] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, u.id));
-  const onboardingLocked = role === "staff" && !!ob && ob.status !== "approved";
+  const onboardingLocked = role === "staff" && !!ob?.isOnboarding && ob.status !== "approved";
   const perms = await computePerms(u.id, role, onboardingLocked);
   return {
     id: u.id, name: u.name, email: u.email, role,

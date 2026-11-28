@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { onboardingJourneys, onboardingSteps, onboardingAssignments, courses } from "../database/schema";
+import { onboardingJourneys, onboardingSteps, onboardingAssignments, onboardingHistory, courses } from "../database/schema";
 import { JOURNEY_POSITIONS } from "../../shared/journey-position";
 import { needAdmin, scopeVenues } from "../lib/permissions";
 
@@ -23,13 +23,23 @@ const stepZ = z.object({
   required: z.boolean().default(true),
 });
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Slot = Pick<typeof onboardingJourneys.$inferSelect, "venueId" | "position" | "stageOrder">;
+const samePath = (a: Slot, b: Slot) => a.venueId === b.venueId && a.position === b.position;
+async function ensureStageAvailable(tx: Tx, stage: Slot, except?: number) {
+  const active = await tx.select().from(onboardingJourneys).where(eq(onboardingJourneys.active, true));
+  if (active.some((j) => j.id !== except && samePath(j, stage) && j.stageOrder === stage.stageOrder)) {
+    throw new ORPCError("CONFLICT", { message: stage.stageOrder === 1 ? "This venue and position already have an Onboarding start. Edit that journey or use a later stage number." : "This stage number is already used in this venue and position path." });
+  }
+}
+
 export const onboardingAdmin = {
   list: member.handler(async ({ context }) => {
     needAdmin(context.me);
     const js = await db.select().from(onboardingJourneys);
     const steps = await db.select().from(onboardingSteps);
     const assigns = await db.select().from(onboardingAssignments);
-    return js.map((j) => ({
+    return js.sort((a, b) => (a.stageOrder || Infinity) - (b.stageOrder || Infinity) || a.name.localeCompare(b.name)).map((j) => ({
       ...j,
       steps: steps.filter((s) => s.journeyId === j.id).sort((a, b) => a.sortOrder - b.sortOrder),
       people: assigns.filter((a) => a.journeyId === j.id).length,
@@ -43,39 +53,55 @@ export const onboardingAdmin = {
   }),
 
   saveJourney: member
-    .input(z.object({ id: z.number().optional(), name: z.string().min(1), description: z.string().nullish(), color: z.string().default("#D7261E"), venueId: z.number().int().positive().nullish(), position: z.enum(JOURNEY_POSITIONS).nullish() }))
+    .input(z.object({ id: z.number().optional(), name: z.string().min(1), description: z.string().nullish(), color: z.string().default("#D7261E"), venueId: z.number().int().positive().nullish(), position: z.enum(JOURNEY_POSITIONS).nullish(), stageOrder: z.number().int().min(1).max(10000).optional() }))
     .handler(async ({ context, input }) => {
       needAdmin(context.me);
       if (input.venueId != null) scopeVenues(context.me, input.venueId);
-      const { id, ...rest } = input;
-      if (id) {
-        await db.update(onboardingJourneys).set(rest).where(eq(onboardingJourneys.id, id));
-        return { id };
-      }
-      const [row] = await db.insert(onboardingJourneys).values(rest).returning();
-      return { id: row.id };
+      return db.transaction(async (tx) => {
+        const { id, ...rest } = input;
+        const [existing] = id ? await tx.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, id)) : [];
+        if (id && !existing) throw new ORPCError("NOT_FOUND");
+        const stage = { venueId: rest.venueId === undefined ? existing?.venueId ?? null : rest.venueId, position: rest.position === undefined ? existing?.position ?? null : rest.position, stageOrder: rest.stageOrder ?? existing?.stageOrder ?? 1 };
+        if (existing?.active !== false) await ensureStageAvailable(tx, stage, id);
+        if (id) {
+          await tx.update(onboardingJourneys).set({ ...rest, ...stage }).where(eq(onboardingJourneys.id, id));
+          return { id };
+        }
+        const [row] = await tx.insert(onboardingJourneys).values({ ...rest, ...stage }).returning();
+        return { id: row.id };
+      });
     }),
 
   setActive: member.input(z.object({ id: z.number(), active: z.boolean() })).handler(async ({ context, input }) => {
     needAdmin(context.me);
-    await db.update(onboardingJourneys).set({ active: input.active }).where(eq(onboardingJourneys.id, input.id));
+    await db.transaction(async (tx) => {
+      const [j] = await tx.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, input.id));
+      if (!j) throw new ORPCError("NOT_FOUND");
+      if (input.active) await ensureStageAvailable(tx, j, j.id);
+      await tx.update(onboardingJourneys).set({ active: input.active }).where(eq(onboardingJourneys.id, input.id));
+    });
     return { ok: true };
   }),
 
   duplicate: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     needAdmin(context.me);
-    const [j] = await db.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, input.id));
-    if (!j) throw new ORPCError("NOT_FOUND");
-    const [copy] = await db.insert(onboardingJourneys).values({ name: `${j.name} (copy)`, description: j.description, color: j.color, venueId: j.venueId, position: j.position }).returning();
-    const steps = await db.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, j.id));
-    if (steps.length) await db.insert(onboardingSteps).values(steps.map(({ id: _id, ...s }) => ({ ...s, journeyId: copy.id })));
-    return { id: copy.id };
+    return db.transaction(async (tx) => {
+      const all = await tx.select().from(onboardingJourneys);
+      const j = all.find((row) => row.id === input.id);
+      if (!j) throw new ORPCError("NOT_FOUND");
+      const stageOrder = Math.max(1, ...all.filter((row) => samePath(j, row)).map((row) => row.stageOrder)) + 1;
+      const [copy] = await tx.insert(onboardingJourneys).values({ name: `${j.name} (copy)`, description: j.description, color: j.color, venueId: j.venueId, position: j.position, stageOrder }).returning();
+      const steps = await tx.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, j.id));
+      if (steps.length) await tx.insert(onboardingSteps).values(steps.map(({ id: _id, ...step }) => ({ ...step, journeyId: copy.id })));
+      return { id: copy.id };
+    });
   }),
 
   deleteJourney: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     needAdmin(context.me);
     const used = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.journeyId, input.id));
-    if (used.length) throw new ORPCError("BAD_REQUEST", { message: "Journey is assigned to staff — archive it instead." });
+    const past = await db.$count(onboardingHistory, eq(onboardingHistory.journeyId, input.id));
+    if (used.length || past) throw new ORPCError("BAD_REQUEST", { message: "Journey is assigned to staff — archive it instead." });
     await db.delete(onboardingJourneys).where(eq(onboardingJourneys.id, input.id));
     return { ok: true };
   }),
@@ -85,7 +111,7 @@ export const onboardingAdmin = {
     const { id, ...rest } = input;
     const data = { ...rest, videoUrl: rest.videoUrl ?? null, courseId: rest.courseId ?? null, quiz: rest.quiz ?? null };
     if (id) {
-      await db.update(onboardingSteps).set(data).where(eq(onboardingSteps.id, id));
+      await db.update(onboardingSteps).set(data).where(and(eq(onboardingSteps.id, id), eq(onboardingSteps.journeyId, input.journeyId)));
       return { id };
     }
     const existing = await db.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, input.journeyId));

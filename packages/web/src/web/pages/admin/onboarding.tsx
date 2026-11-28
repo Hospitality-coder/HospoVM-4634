@@ -23,6 +23,7 @@ const TYPES: Record<StepType, { icon: typeof FileText; label: string; hint: stri
   quiz: { icon: HelpCircle, label: "Quiz", hint: "Multiple choice. Staff must reach the pass mark." },
   acknowledge: { icon: PenLine, label: "Acknowledge & sign", hint: "Staff tick to agree and type their full name as a signature." },
 };
+const stageLabel = (order: number) => order === 0 ? "Not placed in a path" : `Stage ${order} · ${order === 1 ? "Onboarding start" : "Career"}`;
 const COLORS = ["#D7261E", "#B8924A", "#2F6B57", "#160F3F", "#8C5A3C", "#5E6B7A"];
 
 export default function AdminOnboarding() {
@@ -45,7 +46,7 @@ export default function AdminOnboarding() {
       <PageHeader
         eyebrow="Admin · Onboarding"
         title="Journey Builder"
-        subtitle="Build the step-by-step path new starters follow before the rest of the app unlocks. Pick a journey when you create a staff account."
+        subtitle="Set the stage order for each venue and position. Only the onboarding start can lock staff access; later stages are assigned in Journey Tracker."
         actions={
           <>
             {awaiting > 0 && (
@@ -76,7 +77,7 @@ export default function AdminOnboarding() {
                     <span className="grid size-9 shrink-0 place-items-center rounded-full text-white" style={{ background: j.color }}><RouteIcon className="size-4" /></span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[14px] font-semibold">{j.name}</div>
-                      <div className="text-[11.5px] text-mute">{j.steps.length} steps · {j.people} assigned</div>
+                      <div className="text-[11.5px] text-mute">{stageLabel(j.stageOrder)} · {j.steps.length} steps</div>
                       <div className="mt-0.5 text-[11.5px] text-mute">{venues.find((v) => v.id === j.venueId)?.shortName ?? "All venues"} · {j.position ? JOURNEY_POSITION_LABEL[j.position] : "All positions"}</div>
                     </div>
                     {!j.active && <Pill tone="mute">Archived</Pill>}
@@ -90,10 +91,10 @@ export default function AdminOnboarding() {
               <input type="checkbox" aria-label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="accent-[var(--cinnabar)]" /> Show archived
             </label>
           </div>
-          {current ? <JourneyDetail j={current} onEdit={() => setEditJ(current)} /> : <Card><Empty title="Select a journey" /></Card>}
+          {current ? <JourneyDetail key={current.id} j={current} onEdit={() => setEditJ(current)} /> : <Card><Empty title="Select a journey" /></Card>}
         </div>
       )}
-      {editJ && <JourneyModal j={editJ === "new" ? null : editJ} onClose={() => setEditJ(null)} onCreated={(id) => { setSel(id); setVenueFilter(""); setPositionFilter(""); }} />}
+      {editJ && <JourneyModal journeys={q.data ?? []} j={editJ === "new" ? null : editJ} onClose={() => setEditJ(null)} onCreated={(id) => { setSel(id); setVenueFilter(""); setPositionFilter(""); }} />}
     </div>
   );
 }
@@ -123,7 +124,7 @@ function JourneyDetail({ j, onEdit }: { j: J; onEdit: () => void }) {
         <div className="flex flex-wrap items-start gap-3 p-4 md:p-5">
           <span className="grid size-12 shrink-0 place-items-center rounded-full text-white" style={{ background: j.color }}><RouteIcon className="size-5" /></span>
           <div className="min-w-0 flex-1">
-            <div className="eyebrow mb-1">Journey</div>
+            <div className="eyebrow mb-1">{stageLabel(j.stageOrder)}</div>
             <h2 className="font-display text-[26px] leading-tight font-semibold">{j.name}</h2>
             {j.description && <p className="mt-1 text-[13px] text-mute">{j.description}</p>}
           </div>
@@ -214,11 +215,15 @@ function IconBtn({ children, label, ...rest }: { children: React.ReactNode; labe
   );
 }
 
-function JourneyModal({ j, onClose, onCreated }: { j: J | null; onClose: () => void; onCreated: (id: number) => void }) {
+function JourneyModal({ j, journeys, onClose, onCreated }: { j: J | null; journeys: J[]; onClose: () => void; onCreated: (id: number) => void }) {
   const save = useSaveJourney();
   const { venues } = useVenue();
   const [venueId, setVenueId] = useState(j?.venueId ?? 0);
   const [position, setPosition] = useState<JourneyPosition | "">(j?.position ?? "");
+  const [order, setOrder] = useState<string | null>(j?.stageOrder ? String(j.stageOrder) : null);
+  const path = journeys.filter((x) => x.active && x.venueId === (venueId || null) && x.position === (position || null));
+  const proposed = path.some((x) => x.stageOrder === 1) ? Math.max(...path.map((x) => x.stageOrder)) + 1 : 1;
+  const stageOrder = Number(order ?? proposed);
   const [name, setName] = useState(j?.name ?? "");
   const [description, setDescription] = useState(j?.description ?? "");
   const [color, setColor] = useState(j?.color ?? COLORS[0]);
@@ -233,8 +238,8 @@ function JourneyModal({ j, onClose, onCreated }: { j: J | null; onClose: () => v
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button
             loading={save.isPending}
-            disabled={!name.trim()}
-            onClick={() => save.mutate({ id: j?.id, name: name.trim(), description: description.trim() || null, color, venueId: venueId || null, position: position || null }, { onSuccess: (r) => { onCreated(r.id); onClose(); } })}
+            disabled={!name.trim() || !Number.isInteger(stageOrder) || stageOrder < 1 || stageOrder > 10000}
+            onClick={() => save.mutate({ id: j?.id, name: name.trim(), description: description.trim() || null, color, venueId: venueId || null, position: position || null, stageOrder }, { onSuccess: (r) => { onCreated(r.id); onClose(); } })}
           >
             Save journey
           </Button>
@@ -242,12 +247,15 @@ function JourneyModal({ j, onClose, onCreated }: { j: J | null; onClose: () => v
       }
     >
       <div className="space-y-4">
-        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Front of House — Week 1" /></Field>
+        <Field label="Name"><Input aria-label="Journey name" value={name} onChange={(e) => setName(e.target.value)} placeholder={stageOrder === 1 ? "e.g. Onboarding" : "e.g. Floor Service"} /></Field>
         <Field label="Description"><Textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Who it's for and what they'll learn" /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Journey venue"><Select aria-label="Journey venue" value={venueId} onChange={(e) => setVenueId(Number(e.target.value))}><option value={0}>All venues</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field>
           <Field label="Journey position"><Select aria-label="Journey position" value={position} onChange={(e) => setPosition(e.target.value as JourneyPosition | "")}><option value="">All positions</option>{JOURNEY_POSITIONS.map((p) => <option key={p} value={p}>{JOURNEY_POSITION_LABEL[p]}</option>)}</Select></Field>
         </div>
+        <Field label="Stage order" hint="Stage 1 is the onboarding start. Stages 2 and later never lock access. For unplaced journeys, saving adds them to the selected path.">
+          <Input aria-label="Stage order" type="number" min={1} max={10000} step={1} value={order ?? proposed} onChange={(e) => setOrder(e.target.value)} />
+        </Field>
         <Field label="Colour">
           <div className="flex gap-2">
             {COLORS.map((c) => (

@@ -131,7 +131,7 @@ export default function StaffDetail() {
               <Card className="p-5">
                 <div className="flex items-center gap-2">
                   <RouteIcon className="size-4 text-gold" />
-                  <span className="eyebrow">Onboarding · {m.onboarding.journey}</span>
+                  <span className="eyebrow">Journey · {m.onboarding.journey}</span>
                 </div>
                 <div className="mt-2 flex items-center justify-between">
                   <span className="font-display text-[24px] font-semibold">

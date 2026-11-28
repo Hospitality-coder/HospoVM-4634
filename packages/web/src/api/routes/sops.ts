@@ -47,7 +47,7 @@ async function eligiblePeople(me: Me, managersOnly: boolean) {
     if (me.role !== "admin" && !vids.some((v) => me.venueIds.includes(v))) continue;
     if (managersOnly && r.role === "staff") continue;
     const a = ob.find((o) => o.userId === r.id);
-    const perms = await computePerms(r.id, r.role as Role, r.role === "staff" && !!a && a.status !== "approved");
+    const perms = await computePerms(r.id, r.role as Role, r.role === "staff" && !!a?.isOnboarding && a.status !== "approved");
     if (perms.procedures === "none") continue;
     out.push({ ...r, role: r.role as Role, venueIds: vids, push: subs.some((s) => s.userId === r.id) });
   }

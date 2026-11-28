@@ -1,3 +1,5 @@
+import { Link } from "wouter";
+import { journeyPosition, matchingJourneyStages } from "../../../shared/journey-position";
 import { useEffect, useMemo, useState } from "react";
 import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing, Phone } from "lucide-react";
 import { useUsers, useUser, useCreateUser, useUpdateUser, useSetPermissions, useResetPassword, useSetActive, useSettings } from "@/queries/admin";
@@ -155,7 +157,7 @@ export default function AdminUsers() {
                 </div>
                 {u.onboarding && (
                   <Pill tone={u.onboarding.status === "approved" ? "jade" : u.onboarding.status === "awaiting_approval" ? "gold" : "amber"}>
-                    <RouteIcon className="size-3" /> {u.onboarding.status === "approved" ? "Onboarded" : u.onboarding.status === "awaiting_approval" ? "Awaiting approval" : "Onboarding"}
+                    <RouteIcon className="size-3" /> {u.onboarding.status === "approved" ? "Journey approved" : u.onboarding.status === "awaiting_approval" ? "Awaiting approval" : `Stage ${u.onboarding.stageOrder} in progress`}
                   </Pill>
                 )}
                 <div className="flex gap-0.5">
@@ -187,7 +189,8 @@ function ActiveToggle({ u }: { u: U }) {
 
 function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
   const { venues } = useVenue();
-  const journeys = useJourneyOptions();
+  const journeys = useJourneyOptions(!u);
+  const [includeJourney, setIncludeJourney] = useState(true);
   const create = useCreateUser();
   const update = useUpdateUser();
   const settings = useSettings();
@@ -205,7 +208,6 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     employmentType: u?.employmentType ?? "Casual",
     startDate: u?.startDate ?? "",
     venueIds: u?.venueIds ?? (venues[0] ? [venues[0].id] : []),
-    journeyId: (u?.onboarding?.journeyId ?? 0) as number,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
   // Pre-fill the group default password + change rule once settings load (new accounts only).
@@ -217,21 +219,19 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     setSeeded(true);
   }, [policy, u, seeded]);
   const phoneBad = f.phone.trim().length > 0 && !isValidPhone(f.phone);
-  useEffect(() => {
-    if (!u && f.role === "staff" && !f.journeyId && journeys.data?.length) set("journeyId", journeys.data[0].id);
-  }, [journeys.data, u, f.role, f.journeyId]);
+  const [start] = matchingJourneyStages(journeys.data ?? [], f.venueIds[0] ?? null, journeyPosition(f.role, f.position));
+  const availableStart = start?.steps ? start : null;
   const toggleVenue = (id: number) => set("venueIds", f.venueIds.includes(id) ? f.venueIds.filter((x) => x !== id) : [...f.venueIds, id]);
   const payload = {
     name: f.name, role: f.role, position: f.position, department: f.department, phone: f.phone || null, hourlyRate: f.hourlyRate,
     employmentType: f.employmentType, startDate: f.startDate || null, venueIds: f.role === "admin" ? venues.map((v) => v.id) : f.venueIds,
-    journeyId: f.role === "staff" ? f.journeyId || null : null,
   };
   const pending = create.isPending || update.isPending;
   const submit = () => {
     if (u) update.mutate({ id: u.id, ...payload, email: f.email.trim() }, { onSuccess: onClose });
     else
       create.mutate(
-        { ...payload, email: f.email.trim(), password: f.password, requireChange },
+        { ...payload, email: f.email.trim(), password: f.password, requireChange, journeyId: f.role !== "admin" && includeJourney ? availableStart?.id ?? null : null },
         {
           onSuccess: (r) => {
             navigator.clipboard?.writeText(`Name: ${r.login}\nPassword: ${f.password}`).catch(() => {});
@@ -241,7 +241,6 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
         },
       );
   };
-  const journeyChanged = u && u.role === "staff" && (u.onboarding?.journeyId ?? 0) !== f.journeyId;
 
   return (
     <Modal
@@ -253,7 +252,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={pending} disabled={f.name.trim().length < 3 || phoneBad || (!u && f.password.length < MIN_PASSWORD) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
+          <Button loading={pending} disabled={f.name.trim().length < 3 || phoneBad || (!u && (f.password.length < MIN_PASSWORD || (f.role !== "admin" && includeJourney && !journeys.data))) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
             {u ? "Save changes" : "Create account"}
           </Button>
         </>
@@ -311,14 +310,20 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
             </div>
           </Field>
         )}
-        {f.role === "staff" && (
-          <Field label="Onboarding journey" hint={journeyChanged ? "Changing the journey restarts their onboarding from step one." : "Their first screen will be this path. The app unlocks when a manager approves it."} className="sm:col-span-2">
-            <Select value={f.journeyId} onChange={(e) => set("journeyId", Number(e.target.value))}>
-              <option value={0}>No onboarding (full access now)</option>
-              {(journeys.data ?? []).map((j) => <option key={j.id} value={j.id}>{j.name} · {j.steps} steps</option>)}
-            </Select>
+        {u && (u.role !== "admin" || u.onboarding) ? (
+          <Field label="Current journey" className="sm:col-span-2">
+            <p className="text-[13px]">{u.onboarding ? `Stage ${u.onboarding.stageOrder} · ${u.onboarding.journeyName}` : "Not assigned"}. <Link href="/onboarding/review" className="font-semibold text-cinnabar underline" onClick={onClose}>Open Journey Tracker</Link> to manage journeys.</p>
           </Field>
-        )}
+        ) : !u && f.role !== "admin" ? (
+          <Field label="Onboarding start" hint={f.role === "staff" ? "If assigned, staff access unlocks after approval. Matched by primary venue and position." : "Matched by primary venue and position. It won't restrict manager access."} className="sm:col-span-2">
+            {journeys.isLoading ? <Loading /> : journeys.error ? <><ErrorNote error={journeys.error} /><span className="flex items-center gap-2 text-[13px]"><input aria-label="Create without an onboarding journey" type="checkbox" checked={!includeJourney} onChange={(e) => setIncludeJourney(!e.target.checked)} /> Create without an onboarding journey</span></> : availableStart ? (
+              <Select aria-label="Onboarding start" value={includeJourney ? "assign" : "none"} onChange={(e) => setIncludeJourney(e.target.value === "assign")}>
+                <option value="assign">{availableStart.name} · {availableStart.steps} steps</option>
+                <option value="none">No onboarding</option>
+              </Select>
+            ) : <p className="text-[13px] text-mute">No onboarding start with steps matches this primary venue and position.</p>}
+          </Field>
+        ) : null}
       </div>
     </Modal>
   );
