@@ -4,7 +4,8 @@ import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import { onboardingJourneys, onboardingSteps, onboardingAssignments, courses } from "../database/schema";
-import { needAdmin } from "../lib/permissions";
+import { JOURNEY_POSITIONS } from "../../shared/journey-position";
+import { needAdmin, scopeVenues } from "../lib/permissions";
 
 const linkZ = z.object({ label: z.string().min(1), url: z.string().min(1) });
 const quizZ = z.object({ q: z.string().min(1), options: z.array(z.string()).min(2), answer: z.number() });
@@ -42,9 +43,10 @@ export const onboardingAdmin = {
   }),
 
   saveJourney: member
-    .input(z.object({ id: z.number().optional(), name: z.string().min(1), description: z.string().nullish(), color: z.string().default("#D7261E") }))
+    .input(z.object({ id: z.number().optional(), name: z.string().min(1), description: z.string().nullish(), color: z.string().default("#D7261E"), venueId: z.number().int().positive().nullish(), position: z.enum(JOURNEY_POSITIONS).nullish() }))
     .handler(async ({ context, input }) => {
       needAdmin(context.me);
+      if (input.venueId != null) scopeVenues(context.me, input.venueId);
       const { id, ...rest } = input;
       if (id) {
         await db.update(onboardingJourneys).set(rest).where(eq(onboardingJourneys.id, id));
@@ -64,7 +66,7 @@ export const onboardingAdmin = {
     needAdmin(context.me);
     const [j] = await db.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, input.id));
     if (!j) throw new ORPCError("NOT_FOUND");
-    const [copy] = await db.insert(onboardingJourneys).values({ name: `${j.name} (copy)`, description: j.description, color: j.color }).returning();
+    const [copy] = await db.insert(onboardingJourneys).values({ name: `${j.name} (copy)`, description: j.description, color: j.color, venueId: j.venueId, position: j.position }).returning();
     const steps = await db.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, j.id));
     if (steps.length) await db.insert(onboardingSteps).values(steps.map(({ id: _id, ...s }) => ({ ...s, journeyId: copy.id })));
     return { id: copy.id };

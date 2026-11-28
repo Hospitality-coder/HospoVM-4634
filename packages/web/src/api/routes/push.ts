@@ -34,7 +34,7 @@ export const push = {
   test: authed.handler(async ({ context }) => {
     return sendPush([context.me.id], {
       title: "Notifications are on",
-      body: `Thanks ${context.me.name.split(" ")[0]} — you'll get a notification here for new announcements and chat messages.`,
+      body: `Thanks ${context.me.name.split(" ")[0]} — you'll get a notification here for published rosters, new announcements and chat messages.`,
       url: "/announcements",
       tag: "otg-test",
     });

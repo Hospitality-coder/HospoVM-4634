@@ -1,3 +1,4 @@
+import type { JourneyPosition } from "../../shared/journey-position";
 import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema";
 
@@ -215,6 +216,7 @@ export const courses = sqliteTable("courses", {
   required: integer("required", { mode: "boolean" }).notNull().default(false),
   color: text("color").notNull().default("#D7261E"),
   published: integer("published", { mode: "boolean" }).notNull().default(true),
+  venueId: integer("venue_id").references(() => venues.id, { onDelete: "set null" }),
   createdAt: ts("created_at").$defaultFn(now),
 });
 
@@ -511,6 +513,8 @@ export const onboardingJourneys = sqliteTable("onboarding_journeys", {
   description: text("description"),
   color: text("color").notNull().default("#D7261E"),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
+  venueId: integer("venue_id").references(() => venues.id, { onDelete: "set null" }),
+  position: text("position").$type<JourneyPosition>(),
   createdAt: ts("created_at").$defaultFn(now),
 });
 

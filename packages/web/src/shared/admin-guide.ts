@@ -1,0 +1,21 @@
+export const ADMIN_TOPICS = [
+  { id: "users", title: "Users & Access", path: "/admin/users", keywords: "account login password staff manager chef role permission invite setup primary venue", guide: "Create or edit staff accounts, set role, assigned venues and primary venue, and give per-person permission overrides. Select an onboarding journey when creating a starter. Journey position tags are categories, not account roles." },
+  { id: "settings", title: "Group Settings", path: "/admin/settings", keywords: "setup configuration access modules enable disable venue details passwords", guide: "Use Role defaults for Manager and Staff access, Modules to turn features on or off, Venues to edit venue details, and Passwords for password policy. User overrides are in Users & Access. Do not share passwords or keys." },
+  { id: "journeys", title: "Journey Builder", path: "/admin/onboarding", keywords: "onboarding build starter role position venue chef employee steps quiz journey", guide: "Choose New journey or edit an existing one. Set Journey venue and Journey position (Staff, Manager, Chef or All positions), then add document, video, course, quiz or acknowledgment steps. Tags organize the builder; they don’t reassign people or reset progress." },
+  { id: "tracker", title: "Onboarding Tracker", path: "/onboarding/review", keywords: "track approve starter onboarding progress completed venue", guide: "Use Active or Approved and the Primary venue filter. Each card sits under the person's primary venue. Open their card to review completed steps. Approve & unlock is available when required steps are done." },
+  { id: "training", title: "Training Academy", path: "/training", keywords: "course venue filter learn quiz modules assignment academy", guide: "Open All courses to browse and filter by venue. A venue filter includes group-wide courses. Editors can set Course venue on New course or Edit course. Changing the venue tag does not remove assignments or completed modules." },
+  { id: "roster", title: "Roster", path: "/roster", keywords: "schedule rota weekly shifts publish notification alert staff import", guide: "Pick a venue and week, add or import draft shifts, review them, then select Publish. Active people scheduled at that venue that week are eligible for a push alert if they have enabled Notifications on their device. No alert goes out when there are no new drafts to publish." },
+  { id: "checklists", title: "Work Checklists", path: "/checklists", keywords: "checklist task photos proof snapshot opening closing sign off camera local storage", guide: "Pick a venue and date, open a checklist, and answer each task. Use Snap photo on an item to keep optional evidence in that browser on that device. It isn’t uploaded or visible to managers on other devices. Sign off when finished; clearing browser data can remove photos." },
+  { id: "sales", title: "Sales & Revenue", path: "/sales", keywords: "takings pax sales gst revenue pos csv pdf screenshot", guide: "Use Import takings for a Sales By Day report, review GST-inclusive Amount and Pax, and explicitly confirm any replacement. Use the Daily, Weekly, Monthly or Yearly filters to review and export." },
+  { id: "products", title: "Top Selling Products", path: "/inventory", keywords: "product pos top seller stock item report inventory import", guide: "Choose the venue, then Import sales for an itemised product report. Review flagged rows before saving. Stock tools are separate and require stock access." },
+  { id: "integrations", title: "Integrations", path: "/admin/integrations", keywords: "connection setup provider integration pos key configuration", guide: "Open Integrations to review connection settings and status. No connection credentials are available in this help tool. Check the integration page for details." },
+] as const;
+
+export function findAdminTopics(query: string) {
+  const tokens = [...new Set(query.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])];
+  return ADMIN_TOPICS.map((topic) => {
+    const title = topic.title.toLowerCase();
+    const keywords = topic.keywords.split(" ");
+    return { topic, score: tokens.reduce((sum, token) => sum + (title.includes(token) ? 4 : keywords.some((word) => word.includes(token)) ? 2 : 0), 0) };
+  }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ topic }) => topic);
+}

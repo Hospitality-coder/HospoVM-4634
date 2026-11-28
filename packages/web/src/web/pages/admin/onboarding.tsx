@@ -6,6 +6,8 @@ import {
 import {
   useJourneysAdmin, useBuilderCourses, useSaveJourney, useJourneyActive, useDuplicateJourney, useDeleteJourney, useSaveStep, useDeleteStep, useReorderSteps,
 } from "@/queries/onboarding";
+import { useVenue } from "@/lib/venue";
+import { JOURNEY_POSITIONS, JOURNEY_POSITION_LABEL, type JourneyPosition } from "../../../shared/journey-position";
 import { cn } from "@/lib/utils";
 import { Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Textarea, Toggle } from "@/components/ui/kit";
 
@@ -29,11 +31,13 @@ export default function AdminOnboarding() {
   const [editJ, setEditJ] = useState<J | "new" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
 
-  const list = (q.data ?? []).filter((j) => showArchived || j.active);
-  useEffect(() => {
-    if (q.data && (sel === null || !q.data.find((j) => j.id === sel))) setSel(list[0]?.id ?? null);
-  }, [q.data, sel, list]);
-  const current = q.data?.find((j) => j.id === sel) ?? null;
+  const { venues } = useVenue();
+  const [venueFilter, setVenueFilter] = useState("");
+  const [positionFilter, setPositionFilter] = useState("");
+  const list = (q.data ?? []).filter((j) => (showArchived || j.active)
+    && (!venueFilter || (venueFilter === "shared" ? j.venueId == null : j.venueId === Number(venueFilter)))
+    && (!positionFilter || (positionFilter === "shared" ? j.position == null : j.position === positionFilter)));
+  const current = list.find((j) => j.id === sel) ?? list[0] ?? null;
   const awaiting = (q.data ?? []).reduce((n, j) => n + j.awaiting, 0);
 
   return (
@@ -53,6 +57,10 @@ export default function AdminOnboarding() {
           </>
         }
       />
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 sm:max-w-xl">
+        <Field label="Filter by venue"><Select aria-label="Filter by venue" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}><option value="">Any venue</option><option value="shared">All-venue journeys only</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field>
+        <Field label="Filter by position"><Select aria-label="Filter by position" value={positionFilter} onChange={(e) => setPositionFilter(e.target.value)}><option value="">Any position</option><option value="shared">All-position journeys only</option>{JOURNEY_POSITIONS.map((p) => <option key={p} value={p}>{JOURNEY_POSITION_LABEL[p]}</option>)}</Select></Field>
+      </div>
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
       {q.data && (
@@ -62,13 +70,14 @@ export default function AdminOnboarding() {
               <Reveal key={j.id} i={i}>
                 <button
                   onClick={() => setSel(j.id)}
-                  className={cn("w-full rounded-[14px] border bg-card p-3.5 text-left transition", sel === j.id ? "border-ink shadow-[0_6px_20px_-10px_rgba(21,17,14,.35)]" : "border-line hover:border-ink/30", !j.active && "opacity-60")}
+                  className={cn("w-full rounded-[14px] border bg-card p-3.5 text-left transition", current?.id === j.id ? "border-ink shadow-[0_6px_20px_-10px_rgba(21,17,14,.35)]" : "border-line hover:border-ink/30", !j.active && "opacity-60")}
                 >
                   <div className="flex items-center gap-2.5">
                     <span className="grid size-9 shrink-0 place-items-center rounded-full text-white" style={{ background: j.color }}><RouteIcon className="size-4" /></span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[14px] font-semibold">{j.name}</div>
                       <div className="text-[11.5px] text-mute">{j.steps.length} steps · {j.people} assigned</div>
+                      <div className="mt-0.5 text-[11.5px] text-mute">{venues.find((v) => v.id === j.venueId)?.shortName ?? "All venues"} · {j.position ? JOURNEY_POSITION_LABEL[j.position] : "All positions"}</div>
                     </div>
                     {!j.active && <Pill tone="mute">Archived</Pill>}
                     {j.awaiting > 0 && <Pill tone="gold">{j.awaiting}</Pill>}
@@ -76,7 +85,7 @@ export default function AdminOnboarding() {
                 </button>
               </Reveal>
             ))}
-            {list.length === 0 && <Card><Empty icon={<RouteIcon className="size-5" />} title="No journeys yet" body="Create one for each role — FOH, kitchen, bar." /></Card>}
+            {list.length === 0 && <Card><Empty icon={<RouteIcon className="size-5" />} title="No matching journeys" body="Change the filters or create a journey." /></Card>}
             <label className="flex items-center gap-2 px-1 pt-1 text-[12.5px] text-mute">
               <input type="checkbox" aria-label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="accent-[var(--cinnabar)]" /> Show archived
             </label>
@@ -84,7 +93,7 @@ export default function AdminOnboarding() {
           {current ? <JourneyDetail j={current} onEdit={() => setEditJ(current)} /> : <Card><Empty title="Select a journey" /></Card>}
         </div>
       )}
-      {editJ && <JourneyModal j={editJ === "new" ? null : editJ} onClose={() => setEditJ(null)} onCreated={setSel} />}
+      {editJ && <JourneyModal j={editJ === "new" ? null : editJ} onClose={() => setEditJ(null)} onCreated={(id) => { setSel(id); setVenueFilter(""); setPositionFilter(""); }} />}
     </div>
   );
 }
@@ -207,6 +216,9 @@ function IconBtn({ children, label, ...rest }: { children: React.ReactNode; labe
 
 function JourneyModal({ j, onClose, onCreated }: { j: J | null; onClose: () => void; onCreated: (id: number) => void }) {
   const save = useSaveJourney();
+  const { venues } = useVenue();
+  const [venueId, setVenueId] = useState(j?.venueId ?? 0);
+  const [position, setPosition] = useState<JourneyPosition | "">(j?.position ?? "");
   const [name, setName] = useState(j?.name ?? "");
   const [description, setDescription] = useState(j?.description ?? "");
   const [color, setColor] = useState(j?.color ?? COLORS[0]);
@@ -222,7 +234,7 @@ function JourneyModal({ j, onClose, onCreated }: { j: J | null; onClose: () => v
           <Button
             loading={save.isPending}
             disabled={!name.trim()}
-            onClick={() => save.mutate({ id: j?.id, name: name.trim(), description: description.trim() || null, color }, { onSuccess: (r) => { onCreated(r.id); onClose(); } })}
+            onClick={() => save.mutate({ id: j?.id, name: name.trim(), description: description.trim() || null, color, venueId: venueId || null, position: position || null }, { onSuccess: (r) => { onCreated(r.id); onClose(); } })}
           >
             Save journey
           </Button>
@@ -232,6 +244,10 @@ function JourneyModal({ j, onClose, onCreated }: { j: J | null; onClose: () => v
       <div className="space-y-4">
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Front of House — Week 1" /></Field>
         <Field label="Description"><Textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Who it's for and what they'll learn" /></Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Journey venue"><Select aria-label="Journey venue" value={venueId} onChange={(e) => setVenueId(Number(e.target.value))}><option value={0}>All venues</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field>
+          <Field label="Journey position"><Select aria-label="Journey position" value={position} onChange={(e) => setPosition(e.target.value as JourneyPosition | "")}><option value="">All positions</option>{JOURNEY_POSITIONS.map((p) => <option key={p} value={p}>{JOURNEY_POSITION_LABEL[p]}</option>)}</Select></Field>
+        </div>
         <Field label="Colour">
           <div className="flex gap-2">
             {COLORS.map((c) => (

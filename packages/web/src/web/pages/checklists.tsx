@@ -6,6 +6,8 @@ import { addDays, dayLabel, dateTime, todayISO } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Progress, Reveal, Select, Tabs, Toggle } from "@/components/ui/kit";
+import { useMe } from "@/lib/me";
+import { ChecklistPhoto } from "@/components/checklist-photo";
 import { VenueTabs } from "@/components/venue-tabs";
 
 type Data = NonNullable<ReturnType<typeof useChecklistsToday>["data"]>;
@@ -78,7 +80,7 @@ export default function Checklists() {
           </div>
         </>
       )}
-      {open && q.data && <RunModal key={open.id + date} cl={open} date={date} venueId={firstVenueId} canEdit={q.data.canEdit} onClose={() => setOpenId(null)} />}
+      {open && q.data && <RunModal key={`${firstVenueId}:${open.id}:${date}`} cl={open} date={date} venueId={firstVenueId} canEdit={q.data.canEdit} onClose={() => setOpenId(null)} />}
       {editing && <EditModal cl={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -86,6 +88,7 @@ export default function Checklists() {
 
 function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: string; venueId: number; canEdit: boolean; onClose: () => void }) {
   const save = useSaveRun();
+  const me = useMe();
   const [answers, setAnswers] = useState<Record<string, Ans>>((cl.run?.answers as Record<string, Ans>) ?? {});
   const locked = cl.run?.status === "submitted" && !canEdit;
   const sections = useMemo(() => {
@@ -116,12 +119,14 @@ function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: strin
       }
     >
       <div className="space-y-5">
+        <p className="text-[12px] text-mute">Proof photos are optional and stored only in this browser on this device. They aren’t uploaded or shared and may be lost if browser data is cleared.</p>
         {sections.map(([sec, items]) => (
           <div key={sec}>
             <div className="mb-2 flex items-center gap-3"><span className="eyebrow">{sec}</span><span className="gold-rule" /></div>
             <div className="space-y-1.5">
               {items.map((i) => (
-                <div key={i.id} className="flex items-center gap-3 rounded-[10px] border border-line bg-white/50 px-3 py-2">
+                <div key={i.id} className="rounded-[10px] border border-line bg-white/50">
+                  <div className="flex items-center gap-3 px-3 py-2">
                   <span className="flex-1 text-[13px]">{i.text}</span>
                   <div className="flex gap-1">
                     {(["yes", "no", "na"] as Ans[]).map((a) => (
@@ -141,6 +146,8 @@ function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: strin
                       </button>
                     ))}
                   </div>
+                  </div>
+                  <ChecklistPhoto photoKey={JSON.stringify([me.id, venueId, cl.id, date, i.id])} task={i.text} locked={locked} />
                 </div>
               ))}
             </div>

@@ -12,6 +12,7 @@ import { staff } from "./routes/staff";
 import { inventory } from "./routes/inventory";
 import { training } from "./routes/training";
 import { onboarding } from "./routes/onboarding";
+import { adminHelp } from "./routes/admin-help";
 import { onboardingAdmin } from "./routes/onboarding-admin";
 import { dashboard } from "./routes/dashboard";
 import { sales } from "./routes/sales";
@@ -39,6 +40,7 @@ export const router = {
   training,
   onboarding,
   onboardingAdmin,
+  adminHelp,
   dashboard,
   sales,
   productSales,

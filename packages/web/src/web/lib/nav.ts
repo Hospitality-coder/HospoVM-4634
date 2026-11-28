@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, BadgeDollarSign, CalendarDays, Users, Route as RouteIcon, GraduationCap, ShieldCheck, ChartNoAxesColumnDecreasing,
-  ListChecks, PartyPopper, Megaphone, BookOpen, MessagesSquare, Plug, Settings2, UserCog, CreditCard, Workflow,
+  ListChecks, PartyPopper, Megaphone, BookOpen, MessagesSquare, Plug, Settings2, Search, UserCog, CreditCard, Workflow,
   ChefHat, UtensilsCrossed, Plane, PieChart, Sparkles, HeartHandshake, type LucideIcon,
 } from "lucide-react";
 import type { ModuleKey } from "../../shared/modules";
@@ -48,6 +48,7 @@ export const NAV: NavGroup[] = [
     items: [
       { label: "Users & Access", href: "/admin/users", icon: UserCog, adminOnly: true },
       { label: "Onboarding Builder", href: "/admin/onboarding", icon: Workflow, adminOnly: true },
+      { label: "Search & Ask AI", href: "/admin/help", icon: Search, adminOnly: true },
       { label: "Group Settings", href: "/admin/settings", icon: Settings2, adminOnly: true },
       { label: "Integrations", href: "/admin/integrations", icon: Plug, module: "integrations" },
       { label: "Billing", href: "/billing", icon: CreditCard, adminOnly: true },

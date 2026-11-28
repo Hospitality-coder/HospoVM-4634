@@ -3,11 +3,14 @@ import { and, eq, gte, lte, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { shifts, user, profiles, userVenues, leaveRequests } from "../database/schema";
+import { shifts, user, profiles, userVenues, leaveRequests, venues } from "../database/schema";
 import { DUTIES } from "../../shared/roster-duty";
 import { leaveTypeLabel } from "../../shared/leave";
 import { need, can, scopeVenues } from "../lib/permissions";
 import { addDays, shiftHours, weekStart as ws, today } from "../lib/dates";
+
+import { sendPush } from "../lib/push";
+import { validTakingsDate } from "../../shared/takings";
 
 const shiftZ = z.object({
   venueId: z.number(),
@@ -113,15 +116,34 @@ export const roster = {
   }),
 
   publish: member
-    .input(z.object({ venueId: z.number(), weekStart: z.string() }))
+    .input(z.object({ venueId: z.number(), weekStart: z.string().refine(validTakingsDate) }))
     .handler(async ({ context, input }) => {
       need(context.me, "roster", "edit");
       scopeVenues(context.me, input.venueId);
-      await db
-        .update(shifts)
-        .set({ published: true })
-        .where(and(eq(shifts.venueId, input.venueId), gte(shifts.date, input.weekStart), lte(shifts.date, addDays(input.weekStart, 6))));
-      return { ok: true };
+      const start = ws(input.weekStart);
+      const inWeek = and(eq(shifts.venueId, input.venueId), gte(shifts.date, start), lte(shifts.date, addDays(start, 6)));
+      const { published, recipients } = await db.transaction(async (tx) => {
+        const changed = await tx.update(shifts).set({ published: true }).where(and(inWeek, eq(shifts.published, false))).returning({ id: shifts.id });
+        const recipients = changed.length ? await tx.selectDistinct({ userId: shifts.userId }).from(shifts)
+          .innerJoin(profiles, eq(profiles.userId, shifts.userId))
+          .where(and(inWeek, eq(shifts.published, true), eq(profiles.active, true))) : [];
+        return { published: changed.length, recipients };
+      });
+      if (!recipients.length) return { ok: true, published, recipients: 0 };
+      try {
+        const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, input.venueId));
+        const label = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }).format(new Date(`${start}T00:00:00Z`));
+        const result = await sendPush(recipients.map((r) => r.userId), {
+          title: "Roster published",
+          body: `${venue?.name ?? "Your venue"} posted the roster for the week of ${label}. Tap to check your shifts.`,
+          url: `/roster?venue=${input.venueId}&week=${start}`,
+          tag: `roster-${input.venueId}-${start}`,
+        });
+        return { ok: true, published, recipients: recipients.length, deviceAlerts: result.sent, deliveryFailed: result.failed > 0 };
+      } catch {
+        console.error("[roster] Published roster, but push delivery could not complete.");
+        return { ok: true, published, recipients: recipients.length, deliveryFailed: true };
+      }
     }),
 
   copyPrevious: member

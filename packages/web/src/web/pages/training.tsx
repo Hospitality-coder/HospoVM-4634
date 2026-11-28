@@ -52,18 +52,20 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
   const can = useCan();
   const editor = can("training", "edit");
   const [search, setSearch] = useState("");
+  const { venues } = useVenue();
+  const [venueFilter, setVenueFilter] = useState("");
   const list = useMemo(
-    () => (q.data ?? []).filter((c) => (!mine || c.assigned || c.required) && (!search || c.title.toLowerCase().includes(search.toLowerCase()))),
-    [q.data, mine, search],
+    () => (q.data ?? []).filter((c) => (!mine || c.assigned || c.required || c.done > 0) && (!venueFilter || (venueFilter === "shared" ? c.venueId == null : c.venueId == null || c.venueId === Number(venueFilter))) && (!search || c.title.toLowerCase().includes(search.toLowerCase()))),
+    [q.data, mine, search, venueFilter],
   );
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   return (
     <>
-      <div className="relative mb-5 w-full sm:w-72">
+      <div className="mb-5 grid items-end gap-3 sm:max-w-xl sm:grid-cols-2"><div className="relative">
         <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-mute" />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search courses" className="pl-9" />
-      </div>
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search courses" aria-label="Search courses" className="pl-9" />
+      </div><Field label="Course venue filter"><Select aria-label="Course venue filter" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}><option value="">All venues</option><option value="shared">Group-wide courses only</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field></div>
       {list.length === 0 && <Empty icon={<GraduationCap className="size-5" />} title={mine ? "Nothing assigned yet" : "No courses"} body={mine ? "Your manager will assign courses here." : undefined} />}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((c, i) => {
@@ -77,6 +79,7 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
                 <div className="flex flex-1 flex-col p-5">
                   <div className="mb-2 flex flex-wrap items-center gap-1.5">
                     <Pill tone="gold">{c.category}</Pill>
+                    <Pill>{c.venueId == null ? "All venues" : venues.find((v) => v.id === c.venueId)?.shortName ?? "Venue-specific"}</Pill>
                     {c.required && <Pill tone="red">Required</Pill>}
                     {!c.published && <Pill tone="mute">Draft</Pill>}
                     {complete && <Pill tone="jade"><CheckCircle2 className="size-3" /> Complete</Pill>}
@@ -96,7 +99,7 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
                         {c.dueDate ? (due! < 0 ? `Overdue · ${shortDate(c.dueDate)}` : `Due ${shortDate(c.dueDate)}`) : c.audience}
                       </span>
                       <div className="flex gap-1">
-                        {editor && (
+                        {editor && (c.venueId == null || venues.some((v) => v.id === c.venueId)) && (
                           <>
                             <Button size="sm" variant="ghost" icon={<UserPlus className="size-3.5" />} onClick={() => onAssign(c)}>
                               {c.assignedCount ?? 0}
@@ -176,11 +179,13 @@ function Matrix() {
 
 function CourseModal({ course, onClose }: { course: Course | null; onClose: () => void }) {
   const save = useSaveCourse();
+  const { venues } = useVenue();
   const [f, setF] = useState({
     title: course?.title ?? "",
     description: course?.description ?? "",
     category: course?.category ?? "Service",
     audience: course?.audience ?? "All",
+    venueId: course?.venueId ?? null,
     estMinutes: course?.estMinutes ?? 15,
     required: course?.required ?? false,
     color: course?.color ?? COLORS[0],
@@ -214,6 +219,7 @@ function CourseModal({ course, onClose }: { course: Course | null; onClose: () =
               {["All", "FOH", "Kitchen", "Management"].map((c) => <option key={c}>{c}</option>)}
             </Select>
           </Field>
+          <Field label="Course venue"><Select aria-label="Course venue" value={f.venueId ?? 0} onChange={(e) => set("venueId", Number(e.target.value) || null)}><option value={0}>All venues</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field>
           <Field label="Estimated minutes"><Input type="number" min={1} value={f.estMinutes} onChange={(e) => set("estMinutes", Number(e.target.value))} /></Field>
           <Field label="Colour">
             <div className="flex h-9 items-center gap-1.5">

@@ -89,7 +89,7 @@ export const onboarding = {
     const me = context.me;
     need(me, "onboarding", "view");
     const rows = await db
-      .select({ a: onboardingAssignments, name: user.name, email: user.email, position: profiles.position, avatarColor: profiles.avatarColor, journey: onboardingJourneys.name })
+      .select({ a: onboardingAssignments, name: user.name, email: user.email, position: profiles.position, primaryVenueId: profiles.primaryVenueId, avatarColor: profiles.avatarColor, journey: onboardingJourneys.name })
       .from(onboardingAssignments)
       .innerJoin(user, eq(user.id, onboardingAssignments.userId))
       .innerJoin(profiles, eq(profiles.userId, user.id))
@@ -101,7 +101,7 @@ export const onboarding = {
       const st = await journeyState(r.a.userId, r.a.journeyId);
       const cur = st.find((s) => s.status !== "done");
       out.push({
-        userId: r.a.userId, name: r.name, email: r.email, position: r.position, avatarColor: r.avatarColor,
+        userId: r.a.userId, name: r.name, email: r.email, position: r.position, primaryVenueId: r.primaryVenueId != null && me.venueIds.includes(r.primaryVenueId) ? r.primaryVenueId : null, avatarColor: r.avatarColor,
         journey: r.journey, status: r.a.status, startedAt: r.a.startedAt, approvedAt: r.a.approvedAt,
         done: st.filter((s) => s.status === "done").length, total: st.length, current: cur?.step.title ?? null,
         venueIds: uv.filter((v) => v.userId === r.a.userId).map((v) => v.venueId),

@@ -1,10 +1,12 @@
-import { useState } from "react";
-import { Link } from "wouter";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearch } from "wouter";
 import { ChevronLeft, ChevronRight, Copy, Plus, Send, Trash2, CalendarDays, FileSpreadsheet, Plane } from "lucide-react";
 import { useCopyWeek, useCreateShift, useMyShifts, usePublishWeek, useRemoveShift, useRosterWeek, useUpdateShift } from "@/queries/roster";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
 import { addDays, aud, dayLabel, num, todayISO, weekStart } from "@/lib/format";
+import { toast } from "@/lib/toast";
+import { validTakingsDate } from "../../shared/takings";
 import { cn } from "@/lib/utils";
 import { Avatar, Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Textarea } from "@/components/ui/kit";
 import { VenueTabs } from "@/components/venue-tabs";
@@ -22,10 +24,20 @@ type Shift = Week["shifts"][number];
 type Draft = { id?: number; userId: string; date: string; start: string; end: string; breakMins: number; station: string; notes: string; duty?: string | null };
 
 export default function Roster() {
+  const search = useSearch();
+  return <RosterPage key={search} search={search} />;
+}
+
+function RosterPage({ search }: { search: string }) {
   const me = useMe();
-  const { firstVenueId, venues } = useVenue();
+  const { firstVenueId, venues, setVenueId } = useVenue();
+  const params = new URLSearchParams(search);
+  const linkedVenue = Number(params.get("venue"));
+  const validVenue = venues.some((v) => v.id === linkedVenue);
+  const openedLink = useRef(false);
+  useEffect(() => { if (!openedLink.current && linkedVenue && validVenue) { openedLink.current = true; setVenueId(linkedVenue); } }, [linkedVenue, validVenue, setVenueId]);
   const [importing, setImporting] = useState(false);
-  const [ws, setWs] = useState(weekStart(todayISO()));
+  const [ws, setWs] = useState(() => { const week = params.get("week") ?? ""; return weekStart(validTakingsDate(week) ? week : todayISO()); });
   const q = useRosterWeek(firstVenueId, ws);
   const publish = usePublishWeek();
   const copy = useCopyWeek();
@@ -60,7 +72,7 @@ export default function Roster() {
                 <Button variant="secondary" icon={<Copy className="size-4" />} loading={copy.isPending} onClick={() => confirm("Replace this week with a copy of last week?") && copy.mutate({ venueId: firstVenueId, weekStart: ws })}>
                   Copy last week
                 </Button>
-                <Button icon={<Send className="size-4" />} loading={publish.isPending} disabled={!q.data.totals.unpublished} onClick={() => publish.mutate({ venueId: firstVenueId, weekStart: ws })}>
+                <Button icon={<Send className="size-4" />} loading={publish.isPending} disabled={!q.data.totals.unpublished} onClick={() => publish.mutate({ venueId: firstVenueId, weekStart: ws }, { onSuccess: (result) => { if (result.deliveryFailed) toast("Roster published, but some alerts could not be delivered."); } })}>
                   Publish{q.data.totals.unpublished ? ` (${q.data.totals.unpublished})` : ""}
                 </Button>
               </>

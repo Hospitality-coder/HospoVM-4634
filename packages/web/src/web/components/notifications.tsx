@@ -97,7 +97,7 @@ export function NotificationsCard({ className, onDone }: { className?: string; o
 
   let icon = <Bell className="size-5" />;
   let title = "Get alerts on your phone";
-  let body: React.ReactNode = "Turn on notifications on this phone and you'll get an alert for new announcements and for every message in your chat groups — even when the app is closed.";
+  let body: React.ReactNode = "Turn on notifications on this phone and you'll get an alert for rosters you’re scheduled on, new announcements, and messages in your chat groups — even when the app is closed.";
   let action: React.ReactNode = null;
 
   if (!dev.ready || status.isLoading) {

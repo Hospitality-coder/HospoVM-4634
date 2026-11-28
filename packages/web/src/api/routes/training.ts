@@ -4,7 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import { courses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingAssignments, onboardingSteps } from "../database/schema";
-import { need, can, type Me } from "../lib/permissions";
+import { need, can, scopeVenues, type Me } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
 import { sendPush } from "../lib/push";
 import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttachments, attachmentKeys } from "../lib/attachments";
@@ -50,6 +50,13 @@ async function needCourse(me: Me, courseId: number) {
   need(me, "training", "view");
 }
 
+async function needCourseEditor(me: Me, courseId: number) {
+  need(me, "training", "edit");
+  const [course] = await db.select({ venueId: courses.venueId }).from(courses).where(eq(courses.id, courseId));
+  if (!course) throw new ORPCError("NOT_FOUND");
+  if (course.venueId != null) scopeVenues(me, course.venueId);
+}
+
 const quizZ = z.array(z.object({ q: z.string(), options: z.array(z.string()).min(2), answer: z.number() })).nullish();
 
 export const training = {
@@ -63,7 +70,7 @@ export const training = {
     const mine = await db.select().from(courseAssignments).where(eq(courseAssignments.userId, me.id));
     const allAssign = editor ? await db.select().from(courseAssignments) : [];
     return list
-      .filter((c) => c.published || editor)
+      .filter((c) => (c.published || editor) && (c.venueId == null || me.venueIds.includes(c.venueId) || mine.some((a) => a.courseId === c.id) || mods.some((m) => m.courseId === c.id && done.some((d) => d.moduleId === m.id))))
       .map((c) => {
         const cm = mods.filter((m) => m.courseId === c.id);
         const d = cm.filter((m) => done.some((x) => x.moduleId === m.id)).length;
@@ -81,7 +88,7 @@ export const training = {
     if (!c) throw new ORPCError("NOT_FOUND");
     const mods = (await db.select().from(courseModules).where(eq(courseModules.courseId, c.id))).sort((a, b) => a.sortOrder - b.sortOrder);
     const done = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, context.me.id));
-    const editor = can(context.me, "training", "edit");
+    const editor = can(context.me, "training", "edit") && (c.venueId == null || context.me.venueIds.includes(c.venueId));
     return {
       ...c,
       canEdit: editor,
@@ -118,12 +125,14 @@ export const training = {
   saveCourse: member
     .input(z.object({
       id: z.number().optional(), title: z.string().min(1), description: z.string().nullish(), category: z.string(),
-      audience: z.string(), estMinutes: z.number(), required: z.boolean(), color: z.string(), published: z.boolean(),
+      audience: z.string(), venueId: z.number().int().positive().nullish(), estMinutes: z.number(), required: z.boolean(), color: z.string(), published: z.boolean(),
     }))
     .handler(async ({ context, input }) => {
       need(context.me, "training", "edit");
       const { id, ...rest } = input;
+      if (rest.venueId != null) scopeVenues(context.me, rest.venueId);
       if (id) {
+        await needCourseEditor(context.me, id);
         await db.update(courses).set(rest).where(eq(courses.id, id));
         return { id };
       }
@@ -132,7 +141,7 @@ export const training = {
     }),
 
   deleteCourse: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
-    need(context.me, "training", "edit");
+    await needCourseEditor(context.me, input.id);
     await db.delete(courses).where(eq(courses.id, input.id));
     return { ok: true };
   }),
@@ -140,16 +149,19 @@ export const training = {
   saveModule: member
     .input(z.object({ id: z.number().optional(), courseId: z.number(), sortOrder: z.number(), title: z.string().min(1), content: z.string(), videoUrl: z.string().nullish(), quiz: quizZ }))
     .handler(async ({ context, input }) => {
-      need(context.me, "training", "edit");
+      await needCourseEditor(context.me, input.courseId);
       const { id, ...rest } = input;
       const vals = { ...rest, videoUrl: rest.videoUrl || null, quiz: rest.quiz?.length ? rest.quiz : null };
-      if (id) await db.update(courseModules).set(vals).where(eq(courseModules.id, id));
+      if (id) await db.update(courseModules).set(vals).where(and(eq(courseModules.id, id), eq(courseModules.courseId, input.courseId)));
       else await db.insert(courseModules).values(vals);
       return { ok: true };
     }),
 
   deleteModule: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     need(context.me, "training", "edit");
+    const [module] = await db.select({ courseId: courseModules.courseId }).from(courseModules).where(eq(courseModules.id, input.id));
+    if (!module) throw new ORPCError("NOT_FOUND");
+    await needCourseEditor(context.me, module.courseId);
     await db.delete(courseModules).where(eq(courseModules.id, input.id));
     return { ok: true };
   }),
@@ -157,7 +169,7 @@ export const training = {
   assign: member
     .input(z.object({ courseId: z.number(), userIds: z.array(z.string()), dueDate: z.string().nullish() }))
     .handler(async ({ context, input }) => {
-      need(context.me, "training", "edit");
+      await needCourseEditor(context.me, input.courseId);
       for (const userId of input.userIds) {
         await db
           .insert(courseAssignments)
@@ -170,14 +182,14 @@ export const training = {
   /** Manager matrix: staff × assigned courses. */
   matrix: member.input(z.object({ venueId: z.number().nullish() })).handler(async ({ context, input }) => {
     need(context.me, "training", "edit");
-    const vids = input.venueId ? [input.venueId] : context.me.venueIds;
+    const vids = scopeVenues(context.me, input.venueId);
     const uv = await db.select().from(userVenues).where(inArray(userVenues.venueId, vids.length ? vids : [-1]));
     const ids = [...new Set(uv.map((v) => v.userId))];
     if (!ids.length) return { people: [], courses: [] };
     const people = await db.select({ id: user.id, name: user.name, position: profiles.position, avatarColor: profiles.avatarColor, active: profiles.active }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(user.id, ids));
-    const cs = await db.select().from(courses);
-    const mods = await db.select().from(courseModules);
     const assigns = await db.select().from(courseAssignments).where(inArray(courseAssignments.userId, ids));
+    const cs = (await db.select().from(courses)).filter((c) => c.venueId == null || vids.includes(c.venueId) || assigns.some((a) => a.courseId === c.id));
+    const mods = await db.select().from(courseModules);
     const done = await db.select().from(moduleCompletions).where(inArray(moduleCompletions.userId, ids));
     return {
       courses: cs.map((c) => ({ id: c.id, title: c.title, color: c.color })),

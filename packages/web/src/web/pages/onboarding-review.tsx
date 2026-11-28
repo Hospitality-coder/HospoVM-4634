@@ -5,7 +5,7 @@ import { useCan } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
 import { shortDate, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, Button, Card, Empty, ErrorNote, Loading, Modal, PageHeader, Pill, Progress, Reveal, Tabs, Textarea } from "@/components/ui/kit";
+import { Avatar, Button, Card, Empty, ErrorNote, Field, Loading, Modal, PageHeader, Pill, Progress, Reveal, Select, Tabs, Textarea } from "@/components/ui/kit";
 
 const STATUS = {
   awaiting_approval: { label: "Awaiting approval", tone: "gold" as const },
@@ -18,8 +18,11 @@ export default function OnboardingReview() {
   const { venues } = useVenue();
   const [tab, setTab] = useState<"open" | "approved">("open");
   const [userId, setUserId] = useState<string | null>(null);
-  const list = (q.data ?? []).filter((r) => (tab === "open" ? r.status !== "approved" : r.status === "approved"));
-  const awaiting = (q.data ?? []).filter((r) => r.status === "awaiting_approval").length;
+  const [venueFilter, setVenueFilter] = useState("");
+  const groups = [...venues.map((v) => ({ id: v.id, name: v.name })), { id: null, name: "No primary venue shown" }];
+  const inVenue = (q.data ?? []).filter((r) => !venueFilter || String(r.primaryVenueId ?? "unassigned") === venueFilter);
+  const list = inVenue.filter((r) => (tab === "open" ? r.status !== "approved" : r.status === "approved"));
+  const awaiting = inVenue.filter((r) => r.status === "awaiting_approval").length;
 
   return (
     <div>
@@ -29,13 +32,19 @@ export default function OnboardingReview() {
         subtitle="New starters on their path. Approve to unlock the full app."
         actions={<Tabs value={tab} onChange={setTab} items={[{ value: "open", label: `Active${awaiting ? ` · ${awaiting} to approve` : ""}` }, { value: "approved", label: "Approved" }]} />}
       />
+      <div className="mb-4 max-w-xs"><Field label="Primary venue"><Select aria-label="Primary venue" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}><option value="">All venues</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}<option value="unassigned">No primary venue shown</option></Select></Field></div>
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
       {q.data && list.length === 0 && (
         <Card><Empty icon={<RouteIcon className="size-5" />} title={tab === "open" ? "No one onboarding right now" : "No approvals yet"} body="Assign a journey when you create a staff account in Users & Access." /></Card>
       )}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {list.map((r, i) => {
+      <div className="space-y-6">{groups.map((group) => {
+        const rows = list.filter((r) => r.primaryVenueId === group.id);
+        if (!rows.length) return null;
+        return <section key={group.id ?? "unassigned"}>
+          <h2 className="mb-2 flex items-center gap-2 font-display text-[24px] font-semibold">{group.name} <Pill>{rows.length}</Pill></h2>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {rows.map((r, i) => {
           const s = STATUS[r.status as keyof typeof STATUS] ?? STATUS.in_progress;
           return (
             <Reveal key={r.userId} i={i}>
@@ -66,7 +75,9 @@ export default function OnboardingReview() {
             </Reveal>
           );
         })}
-      </div>
+          </div>
+        </section>;
+      })}</div>
       {userId && <ReviewModal userId={userId} onClose={() => setUserId(null)} />}
     </div>
   );

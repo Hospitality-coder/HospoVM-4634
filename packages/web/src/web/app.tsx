@@ -37,6 +37,7 @@ import Account from "./pages/account";
 import Soon from "./pages/soon";
 import AdminUsers from "./pages/admin/users";
 import AdminSettings from "./pages/admin/settings";
+import AdminHelp from "./pages/admin/help";
 import AdminOnboarding from "./pages/admin/onboarding";
 import AdminIntegrations from "./pages/admin/integrations";
 
@@ -88,6 +89,7 @@ function AppRoutes() {
         <Route path="/billing" component={guard(Billing, undefined, true)} />
         <Route path="/admin/users" component={guard(AdminUsers, undefined, true)} />
         <Route path="/admin/settings" component={guard(AdminSettings, undefined, true)} />
+        <Route path="/admin/help" component={guard(AdminHelp, undefined, true)} />
         <Route path="/admin/onboarding" component={guard(AdminOnboarding, undefined, true)} />
         <Route path="/admin/integrations" component={guard(AdminIntegrations, "integrations")} />
         <Route path="/login">
