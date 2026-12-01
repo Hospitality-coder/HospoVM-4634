@@ -46,8 +46,59 @@ export function LinkList({ links }: { links: { label: string; url: string }[] })
   );
 }
 
+function courseLink(raw: string) {
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username || url.password) return null;
+  const google = url.hostname === "drive.google.com" || url.hostname === "docs.google.com";
+  const pdf = /\.pdf\/?$/i.test(url.pathname);
+  if (google && /\/preview\/?$/.test(url.pathname)) {
+    url.pathname = url.pathname.replace(/\/preview\/?$/, url.hostname === "drive.google.com" ? "/view" : "/edit");
+  }
+  return { url, google, pdf };
+}
+
+/** Keep Google authentication out of the course and avoid sending PDFs to a video player. */
+export function CourseResource({ url }: { url: string }) {
+  const link = courseLink(url);
+  if (!link) return <p className="text-[13px] text-mute">This resource link isn’t valid. Ask your course manager for an updated link.</p>;
+  if (!link.google && !link.pdf && (embedUrl(link.url.href).kind === "iframe" || /\.(?:mp4|webm|ogv|mov|m4v)$/i.test(link.url.pathname))) {
+    return <VideoEmbed url={link.url.href} />;
+  }
+  const label = link.google ? "Open in Google Drive" : link.pdf ? "Open PDF" : "Open course resource";
+  return (
+    <div className="space-y-2">
+      <LinkList links={[{ label, url: link.url.href }]} />
+      <p className="text-[12px] text-mute">
+        Opens in a separate tab. {link.google ? "If Google asks for access, sign in with the account the file was shared with or ask the file owner for access." : "Return to the course when you’re done."}
+      </p>
+    </div>
+  );
+}
+
+function courseText(text: string) {
+  // Accept pasted URLs and labelled Markdown links without rendering arbitrary HTML.
+  const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)<>]+)\)|(https?:\/\/[^\s<>"']+)/gi;
+  const parts = [];
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    const [token, label, namedUrl, bareUrl] = match;
+    const raw = namedUrl ?? bareUrl.replace(/[.,!?;:)\]}]+$/, "");
+    const link = courseLink(raw);
+    if (!link) continue;
+    parts.push(text.slice(cursor, match.index));
+    parts.push(<a key={match.index} href={link.url.href} target="_blank" rel="noopener noreferrer" className="break-all font-medium text-cinnabar underline">{label ?? (link.google ? "Open in Google Drive" : link.pdf ? "Open PDF" : raw)}<span className="sr-only"> (opens in a separate tab)</span></a>);
+    if (bareUrl) parts.push(token.slice(raw.length));
+    cursor = match.index + token.length;
+  }
+  parts.push(text.slice(cursor));
+  return parts;
+}
+
 /** Very small text formatter: paragraphs and "- " bullets. */
-export function Prose({ text }: { text: string }) {
+export function Prose({ text, courseLinks = false }: { text: string; courseLinks?: boolean }) {
+  const body = (value: string) => courseLinks ? courseText(value) : value;
   const blocks = text.split(/\n{2,}/);
   return (
     <div className="space-y-3 text-[13.5px] leading-relaxed text-ink/85">
@@ -56,18 +107,18 @@ export function Prose({ text }: { text: string }) {
         if (lines.every((l) => /^\s*[-•*]\s+/.test(l))) {
           return (
             <ul key={i} className="list-disc space-y-1 pl-5">
-              {lines.map((l, j) => <li key={j}>{l.replace(/^\s*[-•*]\s+/, "")}</li>)}
+              {lines.map((l, j) => <li key={j}>{body(l.replace(/^\s*[-•*]\s+/, ""))}</li>)}
             </ul>
           );
         }
         if (lines.every((l) => /^\s*\d+[.)]\s+/.test(l))) {
           return (
             <ol key={i} className="list-decimal space-y-1 pl-5">
-              {lines.map((l, j) => <li key={j}>{l.replace(/^\s*\d+[.)]\s+/, "")}</li>)}
+              {lines.map((l, j) => <li key={j}>{body(l.replace(/^\s*\d+[.)]\s+/, ""))}</li>)}
             </ol>
           );
         }
-        return <p key={i} className="whitespace-pre-line">{b}</p>;
+        return <p key={i} className="whitespace-pre-line">{body(b)}</p>;
       })}
     </div>
   );

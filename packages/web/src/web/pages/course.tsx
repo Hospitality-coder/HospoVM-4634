@@ -4,9 +4,10 @@ import { ArrowLeft, Check, CheckCircle2, ChevronRight, Lock, Pencil, Plus, Trash
 import { useCourse, useCompleteModule, useSaveModule, useDeleteModule } from "@/queries/training";
 import { cn } from "@/lib/utils";
 import { Button, Card, ErrorNote, Field, Input, Loading, Modal, Pill, Progress, Reveal, Textarea } from "@/components/ui/kit";
-import { Prose, VideoEmbed } from "@/components/media";
+import { CourseResource, Prose } from "@/components/media";
 import { Locked } from "@/components/locked";
 import { errCode } from "@/lib/api";
+import { useMe } from "@/lib/me";
 
 type CourseData = NonNullable<ReturnType<typeof useCourse>["data"]>;
 type Mod = CourseData["modules"][number];
@@ -15,7 +16,21 @@ type Quiz = { q: string; options: string[]; answer: number }[];
 export default function CoursePlayer() {
   const { id } = useParams<{ id: string }>();
   const search = useSearch();
-  const fromOnboarding = search.includes("from=onboarding");
+  const me = useMe();
+  const fromOnboarding = new URLSearchParams(search).get("from") === "onboarding" || (me.onboardingLocked && me.perms.training === "none");
+  return (
+    <div>
+      <div className="sticky top-14 z-10 mb-4 -mx-1 rounded-b-[12px] border-b border-line bg-paper px-1 py-2 lg:top-0">
+        <Link href={fromOnboarding ? "/onboarding" : "/training"} className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-line bg-card px-3 text-[13px] font-semibold text-ink transition hover:border-gold">
+          <ArrowLeft className="size-4" aria-hidden="true" /> {fromOnboarding ? "Back to My Journey" : "Back to Training Academy"}
+        </Link>
+      </div>
+      <CourseContent key={id} id={id} fromOnboarding={fromOnboarding} />
+    </div>
+  );
+}
+
+function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boolean }) {
   const q = useCourse(Number(id));
   const [activeId, setActiveId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Mod | "new" | null>(null);
@@ -36,9 +51,6 @@ export default function CoursePlayer() {
 
   return (
     <div>
-      <Link href={fromOnboarding ? "/onboarding" : "/training"} className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-mute hover:text-ink">
-        <ArrowLeft className="size-3.5" /> {fromOnboarding ? "Back to my onboarding" : "Training Academy"}
-      </Link>
       <Reveal>
         <div className="relative mb-6 overflow-hidden rounded-[18px] bg-ink p-6 text-[#f3ebdf] md:p-8">
           <div className="absolute -top-16 -right-16 size-56 rounded-full opacity-30 blur-2xl" style={{ background: c.color }} />
@@ -99,8 +111,8 @@ export default function CoursePlayer() {
                 </div>
                 {c.canEdit && <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(active)}>Edit</Button>}
               </div>
-              {active.videoUrl && <div className="mb-5"><VideoEmbed url={active.videoUrl} /></div>}
-              {active.content && <Prose text={active.content} />}
+              {active.videoUrl && <div className="mb-5"><CourseResource url={active.videoUrl} /></div>}
+              {active.content && <Prose text={active.content} courseLinks />}
               <ModuleAction key={active.id} mod={active} onNext={() => mods[idx + 1] && setActiveId(mods[idx + 1].id)} hasNext={!!mods[idx + 1]} />
             </Card>
           ) : (
@@ -232,8 +244,8 @@ function ModuleEditor({ courseId, mod, nextOrder, onClose }: { courseId: number;
     >
       <div className="grid gap-4">
         <Field label="Title"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-        <Field label="Video link" hint="YouTube, Vimeo, Google Drive or a direct .mp4 link"><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://" /></Field>
-        <Field label="Content" hint="Blank line = new paragraph. Start lines with “- ” for bullets."><Textarea value={content} onChange={(e) => setContent(e.target.value)} className="min-h-[160px]" /></Field>
+        <Field label="Video or file link" hint="YouTube, Vimeo and direct video links play here. Google Drive files and PDFs open in a separate tab."><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://" /></Field>
+        <Field label="Content" hint="Blank line = new paragraph. Start lines with “- ” for bullets. Paste web links to make them clickable."><Textarea value={content} onChange={(e) => setContent(e.target.value)} className="min-h-[160px]" /></Field>
         <div>
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[12px] font-medium text-ink/80">Quiz questions</span>
