@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { DocumentButton, type CourseDocument } from "./course-document";
 import { drivePreview } from "../../shared/drive-file";
 import { ExternalLink, FileText, Film, HardDrive } from "lucide-react";
 
@@ -61,73 +61,42 @@ function courseLink(raw: string) {
   return { url, google, pdf };
 }
 
-function inlineDocument(raw: string) {
+function inlineDocument(raw: string, title?: string): CourseDocument | null {
   const link = courseLink(raw);
   if (!link) return null;
-  const drive = drivePreview(link.url.href);
-  if (drive) return { src: drive, url: link.url.href, label: "Google Drive file" };
-  if (!link.google && link.pdf && link.url.protocol === "https:" && link.url.origin !== window.location.origin) {
-    return { src: link.url.href, url: link.url.href, label: "PDF" };
+  const preview = drivePreview(link.url.href);
+  if (preview) return { src: preview, original: link.url.href, title: title ?? "Google Drive file", kind: "drive" };
+  if (!link.google && link.pdf) {
+    return { src: link.url.href, original: link.url.href, title: title ?? "PDF", kind: "pdf" };
   }
   return null;
 }
 
-export function CoursePdf({ pdf }: { pdf: { name: string; url: string } }) {
+export function CoursePdf({ pdf, onOpen }: { pdf: { name: string; url: string }; onOpen: (file: CourseDocument) => void }) {
   return (
     <section aria-label="Course PDF" className="space-y-2">
       <div className="eyebrow">Course PDF · No Google sign-in</div>
-      <iframe src={pdf.url} title={`Preview: ${pdf.name}`} className="h-[clamp(19rem,60dvh,40rem)] w-full rounded-[12px] border border-line bg-white" />
-      <LinkList links={[{ label: `Open PDF: ${pdf.name}`, url: pdf.url }]} />
-      <p className="text-[12px] text-mute">If your device doesn’t display the preview, open the PDF in a separate tab.</p>
+      <DocumentButton title={`Open PDF: ${pdf.name}`} onClick={() => onOpen({ title: pdf.name, src: pdf.url, kind: "attached" })} />
     </section>
   );
 }
 
-export function CourseResource({ url, name }: { url: string; name?: string }) {
-  return <CourseLinkResource key={url} url={url} name={name} />;
-}
-
-function CourseLinkResource({ url, name }: { url: string; name?: string }) {
-  const [show, setShow] = useState(false);
+export function CourseResource({ url, onOpen }: { url: string; onOpen: (file: CourseDocument) => void }) {
   const link = courseLink(url);
   if (!link) return <p className="text-[13px] text-mute">This resource link isn’t valid. Ask your course manager for an updated link.</p>;
   if (!link.google && !link.pdf && (embedUrl(link.url.href).kind === "iframe" || /\.(?:mp4|webm|ogv|mov|m4v)$/i.test(link.url.pathname))) {
     return <VideoEmbed url={link.url.href} />;
   }
   const preview = inlineDocument(url);
+  if (preview) return <DocumentButton title={`Preview ${preview.title}`} onClick={() => onOpen(preview)} />;
   const label = link.google ? "Open in Google Drive" : link.pdf ? "Open PDF" : "Open course resource";
-  return (
-    <div className="space-y-2">
-      {preview && (
-        <>
-          <button type="button" onClick={() => setShow(!show)} aria-expanded={show} className="flex min-h-11 w-full items-center gap-3 rounded-[10px] border border-line bg-white/60 px-3 text-left text-[13px] font-semibold transition hover:border-gold">
-            <FileText className="size-4 text-mute" /> {show ? "Hide preview" : `Preview ${name ?? preview.label}`}
-          </button>
-          {show && <iframe src={preview.src} referrerPolicy="no-referrer" title={`Preview: ${name ?? preview.label}`} className="h-[clamp(19rem,60dvh,40rem)] w-full rounded-[12px] border border-line bg-white" />}
-        </>
-      )}
-      <LinkList links={[{ label, url: link.url.href }]} />
-      {link.google && <p className="text-[12px] text-mute">If Google asks you to sign in, ask your course editor to attach a PDF copy you can open here.</p>}
-    </div>
-  );
+  return <LinkList links={[{ label, url: link.url.href }]} />;
 }
 
 const courseUrlPattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)<>]+)\)|(https?:\/\/[^\s<>"']+)/gi;
 const matchedUrl = (namedUrl: string | undefined, bareUrl: string) => namedUrl ?? bareUrl.replace(/[.,!?;:)\]}]+$/, "");
 
-export function courseDocumentLinks(text: string, alreadyShown?: string | null) {
-  const skip = alreadyShown ? inlineDocument(alreadyShown)?.src : undefined;
-  const docs = new Map<string, { url: string; name?: string }>();
-  for (const [, name, namedUrl, bareUrl] of text.matchAll(courseUrlPattern)) {
-    const url = matchedUrl(namedUrl, bareUrl);
-    const doc = inlineDocument(url);
-    if (doc && doc.src !== skip && !docs.has(doc.src)) docs.set(doc.src, { url, name });
-    if (docs.size >= 8) break;
-  }
-  return [...docs.values()];
-}
-
-function courseText(text: string) {
+function courseText(text: string, onOpen: (file: CourseDocument) => void) {
   // Accept pasted URLs and labelled Markdown links without rendering arbitrary HTML.
   const parts = [];
   let cursor = 0;
@@ -137,7 +106,12 @@ function courseText(text: string) {
     const link = courseLink(raw);
     if (!link) continue;
     parts.push(text.slice(cursor, match.index));
-    parts.push(<a key={match.index} href={link.url.href} target="_blank" rel="noopener noreferrer" className="break-all font-medium text-cinnabar underline">{label ?? (link.google ? "Open in Google Drive" : link.pdf ? "Open PDF" : raw)}<span className="sr-only"> (opens in a separate tab)</span></a>);
+    const doc = inlineDocument(raw, label);
+    if (doc) {
+      parts.push(<button key={match.index} type="button" onClick={() => onOpen(doc)} className="break-all text-left font-medium text-cinnabar underline">{label ?? `Preview ${doc.title}`}</button>);
+    } else {
+      parts.push(<a key={match.index} href={link.url.href} target="_blank" rel="noopener noreferrer" className="break-all font-medium text-cinnabar underline">{label ?? (link.google ? "Open in Google Drive" : link.pdf ? "Open PDF" : raw)}<span className="sr-only"> (opens in a separate tab)</span></a>);
+    }
     if (bareUrl) parts.push(token.slice(raw.length));
     cursor = match.index + token.length;
   }
@@ -146,8 +120,8 @@ function courseText(text: string) {
 }
 
 /** Very small text formatter: paragraphs and "- " bullets. */
-export function Prose({ text, courseLinks = false }: { text: string; courseLinks?: boolean }) {
-  const body = (value: string) => courseLinks ? courseText(value) : value;
+export function Prose({ text, onOpenCourseDocument }: { text: string; onOpenCourseDocument?: (file: CourseDocument) => void }) {
+  const body = (value: string) => onOpenCourseDocument ? courseText(value, onOpenCourseDocument) : value;
   const blocks = text.split(/\n{2,}/);
   return (
     <div className="space-y-3 text-[13.5px] leading-relaxed text-ink/85">

@@ -4,7 +4,8 @@ import { ArrowLeft, Check, CheckCircle2, ChevronRight, Lock, Pencil, Plus, Trash
 import { useCourse, useCompleteModule, useSaveModule, useDeleteModule } from "@/queries/training";
 import { cn } from "@/lib/utils";
 import { Button, Card, ErrorNote, Field, Input, Loading, Modal, Pill, Progress, Reveal, Textarea } from "@/components/ui/kit";
-import { courseDocumentLinks, CoursePdf, CourseResource, Prose } from "@/components/media";
+import { CoursePdf, CourseResource, Prose } from "@/components/media";
+import { CourseDocumentViewer, type CourseDocument } from "@/components/course-document";
 import { Locked } from "@/components/locked";
 import { errCode } from "@/lib/api";
 import { useMe } from "@/lib/me";
@@ -32,6 +33,7 @@ export default function CoursePlayer() {
 
 function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boolean }) {
   const q = useCourse(Number(id));
+  const [file, setFile] = useState<CourseDocument | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Mod | "new" | null>(null);
 
@@ -111,12 +113,9 @@ function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boo
                 </div>
                 {c.canEdit && <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(active)}>Edit</Button>}
               </div>
-              {active.pdf && <div className="mb-5"><CoursePdf key={active.pdf.url} pdf={active.pdf} /></div>}
-              {active.videoUrl && <div className="mb-5"><CourseResource key={active.id} url={active.videoUrl} /></div>}
-              {active.content && <Prose text={active.content} courseLinks />}
-              {courseDocumentLinks(active.content, active.videoUrl).map((doc) => (
-                <div className="mt-4" key={`${active.id}:${doc.url}`}><CourseResource {...doc} /></div>
-              ))}
+              {active.pdf && <div className="mb-5"><CoursePdf key={active.pdf.url} pdf={active.pdf} onOpen={setFile} /></div>}
+              {active.videoUrl && <div className="mb-5"><CourseResource key={active.id} url={active.videoUrl} onOpen={setFile} /></div>}
+              {active.content && <Prose text={active.content} onOpenCourseDocument={setFile} />}
               <ModuleAction key={active.id} mod={active} onNext={() => mods[idx + 1] && setActiveId(mods[idx + 1].id)} hasNext={!!mods[idx + 1]} />
             </Card>
           ) : (
@@ -124,6 +123,7 @@ function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boo
           )}
         </Reveal>
       </div>
+      {file && <CourseDocumentViewer file={file} onClose={() => setFile(null)} />}
       {editing && <ModuleEditor courseId={c.id} mod={editing === "new" ? null : editing} nextOrder={mods.length} onClose={() => setEditing(null)} />}
     </div>
   );
