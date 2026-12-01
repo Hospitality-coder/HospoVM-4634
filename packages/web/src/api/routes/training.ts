@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { courses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingAssignments, onboardingSteps } from "../database/schema";
+import { courses, hiddenCourses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingSteps } from "../database/schema";
 import { need, can, scopeVenues, type Me } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
 import { refreshAssignment } from "../lib/onboarding";
@@ -40,15 +40,25 @@ async function notifyVerifiers(submitter: Me, type: string) {
   });
 }
 
-/** Training view access, or the course is a step in the user's onboarding journey. */
+const catalog = () => db.select({ course: courses, hiddenId: hiddenCourses.courseId })
+  .from(courses).leftJoin(hiddenCourses, eq(hiddenCourses.courseId, courses.id));
+
+function canManageVisibility(me: Me, venueId: number | null) {
+  return me.role !== "staff" && can(me, "training", "edit") && (venueId == null || me.venueIds.includes(venueId));
+}
+
+/** Hidden courses stay reachable by their managers and through a current journey. */
 async function needCourse(me: Me, courseId: number) {
-  if (can(me, "training", "view")) return;
-  const [a] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, me.id));
-  if (a) {
-    const steps = await db.select().from(onboardingSteps).where(and(eq(onboardingSteps.journeyId, a.journeyId), eq(onboardingSteps.courseId, courseId)));
-    if (steps.length) return;
+  const [row] = await catalog().where(eq(courses.id, courseId));
+  if (!row) throw new ORPCError("NOT_FOUND");
+  const hidden = row.hiddenId != null;
+  if ((!hidden && can(me, "training", "view")) || (hidden && canManageVisibility(me, row.course.venueId))) return row.course;
+  const journey = me.onboarding;
+  if (journey && (!hidden || journey.status !== "approved")) {
+    const [step] = await db.select({ id: onboardingSteps.id }).from(onboardingSteps).where(and(eq(onboardingSteps.journeyId, journey.journeyId), eq(onboardingSteps.courseId, courseId))).limit(1);
+    if (step) return row.course;
   }
-  need(me, "training", "view");
+  throw new ORPCError("FORBIDDEN", { message: hidden ? "This course is hidden from Training Academy." : "You don't have view access to this area." });
 }
 
 async function needCourseEditor(me: Me, courseId: number) {
@@ -65,7 +75,11 @@ export const training = {
     const me = context.me;
     need(me, "training", "view");
     const editor = can(me, "training", "edit");
-    const list = await db.select().from(courses);
+    const list = (await catalog()).flatMap(({ course, hiddenId }) => {
+      const hidden = hiddenId != null;
+      const manageVisibility = canManageVisibility(me, course.venueId);
+      return hidden && !manageVisibility ? [] : [{ ...course, hidden, manageVisibility }];
+    });
     const mods = await db.select().from(courseModules);
     const done = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, me.id));
     const mine = await db.select().from(courseAssignments).where(eq(courseAssignments.userId, me.id));
@@ -84,9 +98,7 @@ export const training = {
   }),
 
   course: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
-    await needCourse(context.me, input.id);
-    const [c] = await db.select().from(courses).where(eq(courses.id, input.id));
-    if (!c) throw new ORPCError("NOT_FOUND");
+    const c = await needCourse(context.me, input.id);
     const mods = (await db.select().from(courseModules).where(eq(courseModules.courseId, c.id))).sort((a, b) => a.sortOrder - b.sortOrder);
     const done = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, context.me.id));
     const editor = can(context.me, "training", "edit") && (c.venueId == null || context.me.venueIds.includes(c.venueId));
@@ -142,6 +154,14 @@ export const training = {
       return { id: row.id };
     }),
 
+  setHidden: member.input(z.object({ id: z.number().int().positive(), hidden: z.boolean() })).handler(async ({ context, input }) => {
+    if (context.me.role === "staff") throw new ORPCError("FORBIDDEN");
+    await needCourseEditor(context.me, input.id);
+    if (input.hidden) await db.insert(hiddenCourses).values({ courseId: input.id }).onConflictDoNothing();
+    else await db.delete(hiddenCourses).where(eq(hiddenCourses.courseId, input.id));
+    return { ok: true };
+  }),
+
   deleteCourse: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     await needCourseEditor(context.me, input.id);
     await db.delete(courses).where(eq(courses.id, input.id));
@@ -190,11 +210,12 @@ export const training = {
     if (!ids.length) return { people: [], courses: [] };
     const people = await db.select({ id: user.id, name: user.name, position: profiles.position, avatarColor: profiles.avatarColor, active: profiles.active }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(user.id, ids));
     const assigns = await db.select().from(courseAssignments).where(inArray(courseAssignments.userId, ids));
-    const cs = (await db.select().from(courses)).filter((c) => c.venueId == null || vids.includes(c.venueId) || assigns.some((a) => a.courseId === c.id));
+    const cs = (await catalog()).map(({ course, hiddenId }) => ({ ...course, hidden: hiddenId != null }))
+      .filter((c) => c.venueId == null || vids.includes(c.venueId) || assigns.some((a) => a.courseId === c.id));
     const mods = await db.select().from(courseModules);
     const done = await db.select().from(moduleCompletions).where(inArray(moduleCompletions.userId, ids));
     return {
-      courses: cs.map((c) => ({ id: c.id, title: c.title, color: c.color })),
+      courses: cs.map((c) => ({ id: c.id, title: c.title, color: c.color, hidden: c.hidden })),
       people: people.filter((p) => p.active).map((p) => ({
         ...p,
         cells: Object.fromEntries(cs.map((c) => {

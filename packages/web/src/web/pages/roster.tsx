@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { ChevronLeft, ChevronRight, Copy, Plus, Send, Trash2, CalendarDays, FileSpreadsheet, Plane } from "lucide-react";
-import { useCopyWeek, useCreateShift, useMyShifts, usePublishWeek, useRemoveShift, useRosterWeek, useUpdateShift } from "@/queries/roster";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, ListOrdered, Plus, Send, Trash2, CalendarDays, FileSpreadsheet, Plane } from "lucide-react";
+import { useArrangeLane, useCopyWeek, useCreateShift, useMyShifts, usePublishWeek, useRemoveShift, useRosterWeek, useUpdateShift } from "@/queries/roster";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
 import { addDays, aud, dayLabel, num, todayISO, weekStart } from "@/lib/format";
@@ -39,9 +39,23 @@ function RosterPage({ search }: { search: string }) {
   const [importing, setImporting] = useState(false);
   const [ws, setWs] = useState(() => { const week = params.get("week") ?? ""; return weekStart(validTakingsDate(week) ? week : todayISO()); });
   const q = useRosterWeek(firstVenueId, ws);
+  const arrangeLane = useArrangeLane();
   const publish = usePublishWeek();
   const copy = useCopyWeek();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [arrangingKey, setArrangingKey] = useState<string | null>(null);
+  const [hiddenListKey, setHiddenListKey] = useState<string | null>(null);
+  const layoutKey = `${firstVenueId}:${ws}`;
+  const arranging = arrangingKey === layoutKey;
+  const showHidden = hiddenListKey === layoutKey;
+  const layout = q.data?.planningLanes;
+  const activeStaff = q.data?.staff ?? [];
+  const staffById = new Map(activeStaff.map((s) => [s.id, s]));
+  const hiddenIds = new Set(layout?.hiddenStaff);
+  const orderedStaff = [...new Set([...(layout?.staffOrder ?? []), ...staffById.keys()])].flatMap((id) => staffById.get(id) ?? []);
+  const visibleStaff = orderedStaff.filter((s) => !hiddenIds.has(s.id));
+  const hiddenStaff = orderedStaff.filter((s) => hiddenIds.has(s.id));
+  const changeLane = (userId: string, action: "up" | "down" | "hide" | "restore") => arrangeLane.mutate({ venueId: firstVenueId, weekStart: ws, userId, action });
   const today = todayISO();
 
   return (
@@ -90,6 +104,28 @@ function RosterPage({ search }: { search: string }) {
             {q.data.totals.cost != null && <Pill tone="gold">{aud(q.data.totals.cost)} wages</Pill>}
             {q.data.canEdit && q.data.totals.unpublished > 0 && <Pill tone="amber">{q.data.totals.unpublished} unpublished</Pill>}
           </div>
+          {layout && activeStaff.length > 0 && (
+            <div className="mb-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="secondary" aria-pressed={arranging} icon={<ListOrdered className="size-4" />} onClick={() => setArrangingKey(arranging ? null : layoutKey)}>
+                  {arranging ? "Done arranging" : "Arrange staff"}
+                </Button>
+                {hiddenStaff.length > 0 && <Button size="sm" variant="secondary" aria-expanded={showHidden} icon={<EyeOff className="size-4" />} onClick={() => setHiddenListKey(showHidden ? null : layoutKey)}>Hidden staff ({hiddenStaff.length})</Button>}
+                {(arranging || hiddenStaff.length > 0) && <span className="text-[12px] text-mute">Planning view only. Hidden shifts still count in totals and will publish as usual.</span>}
+                {arrangeLane.isPending && <output className="text-[12px] text-mute">Saving layout…</output>}
+              </div>
+              {showHidden && hiddenStaff.length > 0 && (
+                <Card className="mt-2 divide-y divide-line px-3" aria-label="Hidden staff lanes">
+                  {hiddenStaff.map((s) => (
+                    <div key={s.id} className="flex items-center justify-between gap-2 py-1.5 text-[12.5px]">
+                      <span>{s.name}</span>
+                      <Button size="sm" variant="ghost" disabled={arrangeLane.isPending} icon={<Eye className="size-4" />} aria-label={`Restore ${s.name}`} onClick={() => changeLane(s.id, "restore")}>Restore</Button>
+                    </div>
+                  ))}
+                </Card>
+              )}
+            </div>
+          )}
           <Card className="overflow-hidden">
             <div className="scroll-thin overflow-x-auto">
               <table className="w-full min-w-[980px] border-collapse text-[12.5px]">
@@ -104,7 +140,7 @@ function RosterPage({ search }: { search: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {q.data.staff.map((s) => {
+                  {visibleStaff.map((s, index) => {
                     const mine = q.data.shifts.filter((x) => x.userId === s.id);
                     const hrs = mine.reduce((a, x) => a + x.hours, 0);
                     return (
@@ -119,6 +155,13 @@ function RosterPage({ search }: { search: string }) {
                               </div>
                             </div>
                           </div>
+                          {layout && arranging && (
+                            <div className="mt-1 flex gap-0.5">
+                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<ArrowUp className="size-4" />} aria-label={`Move ${s.name} up`} title="Move up" disabled={arrangeLane.isPending || index === 0} onClick={() => changeLane(s.id, "up")} />
+                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<ArrowDown className="size-4" />} aria-label={`Move ${s.name} down`} title="Move down" disabled={arrangeLane.isPending || index === visibleStaff.length - 1} onClick={() => changeLane(s.id, "down")} />
+                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<EyeOff className="size-4" />} aria-label={`Hide ${s.name}`} title="Hide lane" disabled={arrangeLane.isPending} onClick={() => changeLane(s.id, "hide")} />
+                            </div>
+                          )}
                         </td>
                         {q.data.days.map((d) => {
                           const cell = mine.filter((x) => x.date === d);
@@ -161,6 +204,7 @@ function RosterPage({ search }: { search: string }) {
               </table>
             </div>
             {q.data.staff.length === 0 && <Empty title="No team assigned to this venue" />}
+            {activeStaff.length > 0 && visibleStaff.length === 0 && <Empty title="All staff lanes are hidden" body="Open Hidden staff to restore a lane." />}
           </Card>
         </Reveal>
       )}

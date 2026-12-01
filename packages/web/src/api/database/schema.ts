@@ -118,6 +118,13 @@ export const shifts = sqliteTable("shifts", {
   duty: text("duty"),
 });
 
+export const rosterLaneLayouts = sqliteTable("roster_lane_layouts", {
+  venueId: integer("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+  weekStart: text("week_start").notNull(),
+  staffOrder: text("staff_order", { mode: "json" }).$type<string[]>().notNull(),
+  hiddenStaff: text("hidden_staff", { mode: "json" }).$type<string[]>().notNull(),
+}, (t) => [primaryKey({ columns: [t.venueId, t.weekStart] })]);
+
 /* ───────────── Progress tracker ───────────── */
 
 export const milestones = sqliteTable("milestones", {
@@ -218,6 +225,10 @@ export const courses = sqliteTable("courses", {
   published: integer("published", { mode: "boolean" }).notNull().default(true),
   venueId: integer("venue_id").references(() => venues.id, { onDelete: "set null" }),
   createdAt: ts("created_at").$defaultFn(now),
+});
+
+export const hiddenCourses = sqliteTable("hidden_courses", {
+  courseId: integer("course_id").primaryKey().references(() => courses.id, { onDelete: "cascade" }),
 });
 
 export type QuizQuestion = { q: string; options: string[]; answer: number };

@@ -37,7 +37,7 @@ export default function CoursePlayer() {
   return (
     <div>
       <Link href={fromOnboarding ? "/onboarding" : "/training"} className="mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-mute hover:text-ink">
-        <ArrowLeft className="size-3.5" /> {fromOnboarding ? "Back to my onboarding" : "All courses"}
+        <ArrowLeft className="size-3.5" /> {fromOnboarding ? "Back to my onboarding" : "Training Academy"}
       </Link>
       <Reveal>
         <div className="relative mb-6 overflow-hidden rounded-[18px] bg-ink p-6 text-[#f3ebdf] md:p-8">

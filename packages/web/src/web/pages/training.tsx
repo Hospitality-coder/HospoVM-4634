@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { BookOpen, Clock, GraduationCap, Plus, Search, UserPlus, CheckCircle2, Pencil } from "lucide-react";
-import { useCourses, useMatrix, useSaveCourse, useAssignCourse } from "@/queries/training";
+import { BookOpen, Clock, Eye, EyeOff, GraduationCap, Plus, Search, UserPlus, CheckCircle2, Pencil } from "lucide-react";
+import { useCourses, useMatrix, useSaveCourse, useAssignCourse, useSetCourseHidden } from "@/queries/training";
 import { useDirectory } from "@/queries/admin";
-import { useCan } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
+import { toast } from "@/lib/toast";
 import { useVenue } from "@/lib/venue";
 import { shortDate, daysUntil } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -13,12 +14,15 @@ import {
 import { VenueTabs } from "@/components/venue-tabs";
 
 type Course = NonNullable<ReturnType<typeof useCourses>["data"]>[number];
+type CourseView = "ongoing" | "completed" | "hidden";
+const isComplete = (c: Course) => c.modules > 0 && c.done === c.modules;
 const COLORS = ["#D7261E", "#B8924A", "#2F6B57", "#160F3F", "#8C5A3C", "#5E6B7A"];
 
 export default function Training() {
   const can = useCan();
   const editor = can("training", "edit");
-  const [tab, setTab] = useState<"mine" | "library" | "matrix">("mine");
+  const manageVisibility = useMe().role !== "staff" && editor;
+  const [tab, setTab] = useState<CourseView | "matrix">("ongoing");
   const [editing, setEditing] = useState<Course | "new" | null>(null);
   const [assigning, setAssigning] = useState<Course | null>(null);
 
@@ -31,32 +35,35 @@ export default function Training() {
         actions={editor && <Button icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New course</Button>}
       />
       <Tabs
-        className="mb-5"
+        className="mb-5 flex-wrap"
         value={tab}
         onChange={setTab}
         items={[
-          { value: "mine", label: "My courses" },
-          { value: "library", label: "All courses" },
+          { value: "ongoing", label: "Ongoing Courses" },
+          { value: "completed", label: "Completed Courses" },
           ...(editor ? [{ value: "matrix" as const, label: "Team matrix" }] : []),
+          ...(manageVisibility ? [{ value: "hidden" as const, label: "Hidden Courses" }] : []),
         ]}
       />
-      {tab === "matrix" ? <Matrix /> : <CourseGrid mine={tab === "mine"} onEdit={setEditing} onAssign={setAssigning} />}
+      {tab === "matrix" ? <Matrix /> : <CourseGrid view={tab} onEdit={setEditing} onAssign={setAssigning} />}
       {editing && <CourseModal course={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {assigning && <AssignModal course={assigning} onClose={() => setAssigning(null)} />}
     </div>
   );
 }
 
-function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Course) => void; onAssign: (c: Course) => void }) {
+function CourseGrid({ view, onEdit, onAssign }: { view: CourseView; onEdit: (c: Course) => void; onAssign: (c: Course) => void }) {
   const q = useCourses();
+  const visibility = useSetCourseHidden();
+  const [hiding, setHiding] = useState<Course | null>(null);
   const can = useCan();
   const editor = can("training", "edit");
   const [search, setSearch] = useState("");
   const { venues } = useVenue();
   const [venueFilter, setVenueFilter] = useState("");
   const list = useMemo(
-    () => (q.data ?? []).filter((c) => (!mine || c.assigned || c.required || c.done > 0) && (!venueFilter || (venueFilter === "shared" ? c.venueId == null : c.venueId == null || c.venueId === Number(venueFilter))) && (!search || c.title.toLowerCase().includes(search.toLowerCase()))),
-    [q.data, mine, search, venueFilter],
+    () => (q.data ?? []).filter((c) => (view === "hidden" ? c.hidden : !c.hidden && isComplete(c) === (view === "completed")) && (!venueFilter || (venueFilter === "shared" ? c.venueId == null : c.venueId == null || c.venueId === Number(venueFilter))) && (!search || c.title.toLowerCase().includes(search.toLowerCase()))),
+    [q.data, view, search, venueFilter],
   );
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
@@ -66,11 +73,12 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
         <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-mute" />
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search courses" aria-label="Search courses" className="pl-9" />
       </div><Field label="Course venue filter"><Select aria-label="Course venue filter" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}><option value="">All venues</option><option value="shared">Group-wide courses only</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field></div>
-      {list.length === 0 && <Empty icon={<GraduationCap className="size-5" />} title={mine ? "Nothing assigned yet" : "No courses"} body={mine ? "Your manager will assign courses here." : undefined} />}
+      {view === "hidden" && <p className="mb-4 text-[12.5px] text-mute">These courses are hidden from the Academy across all venues. Current journey links still work, and progress is saved.</p>}
+      {list.length === 0 && <Empty icon={<GraduationCap className="size-5" />} title={search || venueFilter ? "No matching courses" : view === "completed" ? "No completed courses yet" : view === "hidden" ? "No hidden courses" : "No ongoing courses"} />}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((c, i) => {
           const pctDone = c.modules ? (c.done / c.modules) * 100 : 0;
-          const complete = c.modules > 0 && c.done === c.modules;
+          const complete = isComplete(c);
           const due = c.dueDate ? daysUntil(c.dueDate) : null;
           return (
             <Reveal key={c.id} i={i}>
@@ -82,6 +90,7 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
                     <Pill>{c.venueId == null ? "All venues" : venues.find((v) => v.id === c.venueId)?.shortName ?? "Venue-specific"}</Pill>
                     {c.required && <Pill tone="red">Required</Pill>}
                     {!c.published && <Pill tone="mute">Draft</Pill>}
+                    {c.hidden && <Pill><EyeOff className="size-3" /> Hidden</Pill>}
                     {complete && <Pill tone="jade"><CheckCircle2 className="size-3" /> Complete</Pill>}
                   </div>
                   <Link href={`/training/${c.id}`} className="font-display text-[22px] leading-tight font-semibold hover:text-cinnabar">
@@ -94,7 +103,7 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
                       <span className="flex items-center gap-1"><Clock className="size-3.5" /> {c.estMinutes} min</span>
                     </div>
                     <Progress value={pctDone} color={c.color} />
-                    <div className="mt-3 flex items-center justify-between gap-2">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                       <span className={cn("text-[11.5px]", due != null && due < 0 ? "text-cinnabar" : "text-mute")}>
                         {c.dueDate ? (due! < 0 ? `Overdue · ${shortDate(c.dueDate)}` : `Due ${shortDate(c.dueDate)}`) : c.audience}
                       </span>
@@ -112,6 +121,15 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
                         </Link>
                       </div>
                     </div>
+                    {c.manageVisibility && (
+                      <div className="mt-3 flex justify-end border-t border-line pt-2">
+                        <Button size="sm" variant="ghost" icon={c.hidden ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+                          disabled={visibility.isPending} loading={visibility.isPending && visibility.variables?.id === c.id && !visibility.variables.hidden}
+                          onClick={() => c.hidden ? visibility.mutate({ id: c.id, hidden: false }, { onSuccess: () => toast("Course restored") }) : setHiding(c)}>
+                          {c.hidden ? "Restore course" : "Hide course"}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </Card>
@@ -119,6 +137,14 @@ function CourseGrid({ mine, onEdit, onAssign }: { mine: boolean; onEdit: (c: Cou
           );
         })}
       </div>
+      {hiding && (
+        <Modal open onClose={() => { if (!visibility.isPending) setHiding(null); }} title="Hide course?" footer={<>
+          <Button variant="ghost" disabled={visibility.isPending} onClick={() => setHiding(null)}>Cancel</Button>
+          <Button loading={visibility.isPending} onClick={() => visibility.mutate({ id: hiding.id, hidden: true }, { onSuccess: () => { setHiding(null); toast("Course hidden"); } })}>Hide course</Button>
+        </>}>
+          <p className="text-[13px] text-mute"><strong className="text-ink">{hiding.title}</strong> will be hidden from Training Academy across all venues. Current journey links, assignments and progress will be kept. You can restore it from Hidden Courses.</p>
+        </Modal>
+      )}
     </>
   );
 }
@@ -140,7 +166,7 @@ function Matrix() {
                 <th className="sticky left-0 bg-card px-4 py-3 font-medium text-mute">Team member</th>
                 {q.data.courses.map((c) => (
                   <th key={c.id} className="px-3 py-3 font-medium text-mute">
-                    <div className="flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: c.color }} />{c.title}</div>
+                    <div className="flex flex-wrap items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: c.color }} />{c.title}{c.hidden && <Pill>Hidden</Pill>}</div>
                   </th>
                 ))}
               </tr>

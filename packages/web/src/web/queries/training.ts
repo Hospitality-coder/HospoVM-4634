@@ -7,6 +7,7 @@ export const useCourses = () => useQuery(orpc.training.courses.queryOptions());
 export const useCourse = (id: number) => useQuery(orpc.training.course.queryOptions({ input: { id } }));
 export const useCompleteModule = () => useAction(orpc.training.completeModule.mutationOptions(), [...keys, orpc.dashboard.key(), orpc.onboardingAdmin.key()], false);
 export const useSaveCourse = () => useAction(orpc.training.saveCourse.mutationOptions(), keys, "Course saved");
+export const useSetCourseHidden = () => useAction(orpc.training.setHidden.mutationOptions(), [orpc.training.key()], false);
 export const useDeleteCourse = () => useAction(orpc.training.deleteCourse.mutationOptions(), keys, "Course deleted");
 export const useSaveModule = () => useAction(orpc.training.saveModule.mutationOptions(), keys, "Module saved");
 export const useDeleteModule = () => useAction(orpc.training.deleteModule.mutationOptions(), keys, "Module deleted");

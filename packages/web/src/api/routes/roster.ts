@@ -3,7 +3,7 @@ import { and, eq, gte, lte, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { shifts, user, profiles, userVenues, leaveRequests, venues } from "../database/schema";
+import { shifts, rosterLaneLayouts, user, profiles, userVenues, leaveRequests, venues } from "../database/schema";
 import { DUTIES } from "../../shared/roster-duty";
 import { leaveTypeLabel } from "../../shared/leave";
 import { need, can, scopeVenues } from "../lib/permissions";
@@ -24,6 +24,16 @@ const shiftZ = z.object({
   duty: z.enum(DUTIES).nullish(),
 });
 
+const layoutFor = (venueId: number, weekStart: string) => and(eq(rosterLaneLayouts.venueId, venueId), eq(rosterLaneLayouts.weekStart, weekStart));
+
+function venueStaff(conn: Pick<typeof db, "select">, venueId: number) {
+  return conn.select({ id: user.id, name: user.name, position: profiles.position, department: profiles.department, avatarColor: profiles.avatarColor, hourlyRate: profiles.hourlyRate, active: profiles.active })
+    .from(userVenues)
+    .innerJoin(user, eq(user.id, userVenues.userId))
+    .innerJoin(profiles, eq(profiles.userId, user.id))
+    .where(eq(userVenues.venueId, venueId));
+}
+
 export const roster = {
   week: member
     .input(z.object({ venueId: z.number(), weekStart: z.string().optional() }))
@@ -36,12 +46,7 @@ export const roster = {
       const editor = can(me, "roster", "edit");
       const showCost = can(me, "wages", "view");
 
-      const staffRows = await db
-        .select({ id: user.id, name: user.name, position: profiles.position, department: profiles.department, avatarColor: profiles.avatarColor, hourlyRate: profiles.hourlyRate, active: profiles.active })
-        .from(userVenues)
-        .innerJoin(user, eq(user.id, userVenues.userId))
-        .innerJoin(profiles, eq(profiles.userId, user.id))
-        .where(eq(userVenues.venueId, input.venueId));
+      const staffRows = await venueStaff(db, input.venueId);
 
       const conds = [eq(shifts.venueId, input.venueId), gte(shifts.date, start), lte(shifts.date, end)];
       if (!editor) conds.push(eq(shifts.published, true));
@@ -78,7 +83,45 @@ export const roster = {
         totals,
         leave,
         canEdit: editor,
+        planningLanes: editor && me.role !== "staff"
+          ? (await db.select({ staffOrder: rosterLaneLayouts.staffOrder, hiddenStaff: rosterLaneLayouts.hiddenStaff }).from(rosterLaneLayouts).where(layoutFor(input.venueId, start)))[0] ?? { staffOrder: [], hiddenStaff: [] }
+          : null,
       };
+    }),
+
+  arrangeLane: member
+    .input(z.object({ venueId: z.number().int().positive(), weekStart: z.string().refine(validTakingsDate), userId: z.string().min(1), action: z.enum(["up", "down", "hide", "restore"]) }))
+    .handler(async ({ context, input }) => {
+      const me = context.me;
+      need(me, "roster", "edit");
+      if (me.role === "staff") throw new ORPCError("FORBIDDEN");
+      const { venueId, userId, action } = input;
+      scopeVenues(me, venueId);
+      const start = ws(input.weekStart);
+      await db.transaction(async (tx) => {
+        const active = (await venueStaff(tx, venueId)).filter((s) => s.active).map((s) => s.id);
+        const ids = new Set(active);
+        if (!ids.has(userId)) throw new ORPCError("NOT_FOUND", { message: "That staff lane is no longer in this venue." });
+        const [layout] = await tx.select().from(rosterLaneLayouts).where(layoutFor(venueId, start));
+        const staffOrder = [...new Set([...(layout?.staffOrder ?? []).filter((id) => ids.has(id)), ...active])];
+        const hidden = new Set((layout?.hiddenStaff ?? []).filter((id) => ids.has(id)));
+        if (action === "hide") hidden.add(userId);
+        else if (action === "restore") hidden.delete(userId);
+        else {
+          const visible = staffOrder.filter((id) => !hidden.has(id));
+          const index = visible.indexOf(userId);
+          const neighbor = visible[index + (action === "up" ? -1 : 1)];
+          if (index < 0 || neighbor == null) return;
+          const a = staffOrder.indexOf(userId);
+          const b = staffOrder.indexOf(neighbor);
+          [staffOrder[a], staffOrder[b]] = [staffOrder[b], staffOrder[a]];
+        }
+        const fields = { staffOrder, hiddenStaff: [...hidden] };
+        await tx.insert(rosterLaneLayouts).values({ venueId, weekStart: start, ...fields }).onConflictDoUpdate({
+          target: [rosterLaneLayouts.venueId, rosterLaneLayouts.weekStart], set: fields,
+        });
+      });
+      return { ok: true };
     }),
 
   mine: member.handler(async ({ context }) => {

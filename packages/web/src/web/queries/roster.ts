@@ -4,6 +4,7 @@ import { useAction } from "../lib/mutate";
 
 const keys = [orpc.roster.key(), orpc.dashboard.key()];
 export const useRosterWeek = (venueId: number, weekStart: string) => useQuery(orpc.roster.week.queryOptions({ input: { venueId, weekStart } }));
+export const useArrangeLane = () => useAction(orpc.roster.arrangeLane.mutationOptions(), [orpc.roster.week.key()], false);
 export const useMyShifts = () => useQuery(orpc.roster.mine.queryOptions());
 export const useCreateShift = () => useAction(orpc.roster.create.mutationOptions(), keys, "Shift added");
 export const useUpdateShift = () => useAction(orpc.roster.update.mutationOptions(), keys, "Shift updated");
