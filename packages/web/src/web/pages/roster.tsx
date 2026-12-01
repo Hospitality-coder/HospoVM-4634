@@ -41,6 +41,7 @@ function RosterPage({ search }: { search: string }) {
   const q = useRosterWeek(firstVenueId, ws);
   const arrangeLane = useArrangeLane();
   const publish = usePublishWeek();
+  const layoutSaving = arrangeLane.isPending || publish.isPending;
   const copy = useCopyWeek();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [arrangingKey, setArrangingKey] = useState<string | null>(null);
@@ -86,7 +87,7 @@ function RosterPage({ search }: { search: string }) {
                 <Button variant="secondary" icon={<Copy className="size-4" />} loading={copy.isPending} onClick={() => confirm("Replace this week with a copy of last week?") && copy.mutate({ venueId: firstVenueId, weekStart: ws })}>
                   Copy last week
                 </Button>
-                <Button icon={<Send className="size-4" />} loading={publish.isPending} disabled={!q.data.totals.unpublished} onClick={() => publish.mutate({ venueId: firstVenueId, weekStart: ws }, { onSuccess: (result) => { if (result.deliveryFailed) toast("Roster published, but some alerts could not be delivered."); } })}>
+                <Button icon={<Send className="size-4" />} loading={publish.isPending} disabled={arrangeLane.isPending || (!q.data.totals.unpublished && !q.data.visibilityPending)} onClick={() => publish.mutate({ venueId: firstVenueId, weekStart: ws }, { onSuccess: (result) => { if (result.deliveryFailed) toast("Roster published, but some alerts could not be delivered."); } })}>
                   Publish{q.data.totals.unpublished ? ` (${q.data.totals.unpublished})` : ""}
                 </Button>
               </>
@@ -103,6 +104,7 @@ function RosterPage({ search }: { search: string }) {
             <Pill tone="mute">{num(q.data.totals.hours, 1)} hours</Pill>
             {q.data.totals.cost != null && <Pill tone="gold">{aud(q.data.totals.cost)} wages</Pill>}
             {q.data.canEdit && q.data.totals.unpublished > 0 && <Pill tone="amber">{q.data.totals.unpublished} unpublished</Pill>}
+            {q.data.visibilityPending && <Pill tone="amber">Lane visibility changes not yet published</Pill>}
           </div>
           {layout && activeStaff.length > 0 && (
             <div className="mb-3">
@@ -111,7 +113,7 @@ function RosterPage({ search }: { search: string }) {
                   {arranging ? "Done arranging" : "Arrange staff"}
                 </Button>
                 {hiddenStaff.length > 0 && <Button size="sm" variant="secondary" aria-expanded={showHidden} icon={<EyeOff className="size-4" />} onClick={() => setHiddenListKey(showHidden ? null : layoutKey)}>Hidden staff ({hiddenStaff.length})</Button>}
-                {(arranging || hiddenStaff.length > 0) && <span className="text-[12px] text-mute">Planning view only. Hidden shifts still count in totals and will publish as usual.</span>}
+                {(arranging || hiddenStaff.length > 0 || q.data.visibilityPending) && <span className="text-[12px] text-mute">Publish applies hidden or restored rows to the staff roster. Lane order stays planning-only, and staff can still see their shifts under My shifts.</span>}
                 {arrangeLane.isPending && <output className="text-[12px] text-mute">Saving layout…</output>}
               </div>
               {showHidden && hiddenStaff.length > 0 && (
@@ -119,7 +121,7 @@ function RosterPage({ search }: { search: string }) {
                   {hiddenStaff.map((s) => (
                     <div key={s.id} className="flex items-center justify-between gap-2 py-1.5 text-[12.5px]">
                       <span>{s.name}</span>
-                      <Button size="sm" variant="ghost" disabled={arrangeLane.isPending} icon={<Eye className="size-4" />} aria-label={`Restore ${s.name}`} onClick={() => changeLane(s.id, "restore")}>Restore</Button>
+                      <Button size="sm" variant="ghost" disabled={layoutSaving} icon={<Eye className="size-4" />} aria-label={`Restore ${s.name}`} onClick={() => changeLane(s.id, "restore")}>Restore</Button>
                     </div>
                   ))}
                 </Card>
@@ -157,9 +159,9 @@ function RosterPage({ search }: { search: string }) {
                           </div>
                           {layout && arranging && (
                             <div className="mt-1 flex gap-0.5">
-                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<ArrowUp className="size-4" />} aria-label={`Move ${s.name} up`} title="Move up" disabled={arrangeLane.isPending || index === 0} onClick={() => changeLane(s.id, "up")} />
-                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<ArrowDown className="size-4" />} aria-label={`Move ${s.name} down`} title="Move down" disabled={arrangeLane.isPending || index === visibleStaff.length - 1} onClick={() => changeLane(s.id, "down")} />
-                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<EyeOff className="size-4" />} aria-label={`Hide ${s.name}`} title="Hide lane" disabled={arrangeLane.isPending} onClick={() => changeLane(s.id, "hide")} />
+                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<ArrowUp className="size-4" />} aria-label={`Move ${s.name} up`} title="Move up" disabled={layoutSaving || index === 0} onClick={() => changeLane(s.id, "up")} />
+                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<ArrowDown className="size-4" />} aria-label={`Move ${s.name} down`} title="Move down" disabled={layoutSaving || index === visibleStaff.length - 1} onClick={() => changeLane(s.id, "down")} />
+                              <Button size="sm" className="size-8 px-0" variant="ghost" icon={<EyeOff className="size-4" />} aria-label={`Hide ${s.name}`} title="Hide lane" disabled={layoutSaving} onClick={() => changeLane(s.id, "hide")} />
                             </div>
                           )}
                         </td>
@@ -203,7 +205,7 @@ function RosterPage({ search }: { search: string }) {
                 </tbody>
               </table>
             </div>
-            {q.data.staff.length === 0 && <Empty title="No team assigned to this venue" />}
+            {q.data.staff.length === 0 && <Empty title={q.data.allPostedLanesHidden ? "No staff rows shown on this roster" : "No team assigned to this venue"} />}
             {activeStaff.length > 0 && visibleStaff.length === 0 && <Empty title="All staff lanes are hidden" body="Open Hidden staff to restore a lane." />}
           </Card>
         </Reveal>

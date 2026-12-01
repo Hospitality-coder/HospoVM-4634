@@ -125,6 +125,12 @@ export const rosterLaneLayouts = sqliteTable("roster_lane_layouts", {
   hiddenStaff: text("hidden_staff", { mode: "json" }).$type<string[]>().notNull(),
 }, (t) => [primaryKey({ columns: [t.venueId, t.weekStart] })]);
 
+export const rosterPostedVisibility = sqliteTable("roster_posted_visibility", {
+  venueId: integer("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+  weekStart: text("week_start").notNull(),
+  hiddenStaff: text("hidden_staff", { mode: "json" }).$type<string[]>().notNull(),
+}, (t) => [primaryKey({ columns: [t.venueId, t.weekStart] })]);
+
 /* ───────────── Progress tracker ───────────── */
 
 export const milestones = sqliteTable("milestones", {

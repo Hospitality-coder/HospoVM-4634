@@ -3,7 +3,7 @@ import { and, eq, gte, lte, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { shifts, rosterLaneLayouts, user, profiles, userVenues, leaveRequests, venues } from "../database/schema";
+import { shifts, rosterLaneLayouts, rosterPostedVisibility, user, profiles, userVenues, leaveRequests, venues } from "../database/schema";
 import { DUTIES } from "../../shared/roster-duty";
 import { leaveTypeLabel } from "../../shared/leave";
 import { need, can, scopeVenues } from "../lib/permissions";
@@ -25,6 +25,7 @@ const shiftZ = z.object({
 });
 
 const layoutFor = (venueId: number, weekStart: string) => and(eq(rosterLaneLayouts.venueId, venueId), eq(rosterLaneLayouts.weekStart, weekStart));
+const postedFor = (venueId: number, weekStart: string) => and(eq(rosterPostedVisibility.venueId, venueId), eq(rosterPostedVisibility.weekStart, weekStart));
 
 function venueStaff(conn: Pick<typeof db, "select">, venueId: number) {
   return conn.select({ id: user.id, name: user.name, position: profiles.position, department: profiles.department, avatarColor: profiles.avatarColor, hourlyRate: profiles.hourlyRate, active: profiles.active })
@@ -44,6 +45,7 @@ export const roster = {
       const start = ws(input.weekStart ?? today());
       const end = addDays(start, 6);
       const editor = can(me, "roster", "edit");
+      const planner = editor && me.role !== "staff";
       const showCost = can(me, "wages", "view");
 
       const staffRows = await venueStaff(db, input.venueId);
@@ -51,6 +53,14 @@ export const roster = {
       const conds = [eq(shifts.venueId, input.venueId), gte(shifts.date, start), lte(shifts.date, end)];
       if (!editor) conds.push(eq(shifts.published, true));
       const rows = await db.select().from(shifts).where(and(...conds));
+      const [posted] = await db.select({ hiddenStaff: rosterPostedVisibility.hiddenStaff }).from(rosterPostedVisibility).where(postedFor(input.venueId, start));
+      const postedHidden = new Set(posted?.hiddenStaff);
+      const visible = (id: string) => planner || !postedHidden.has(id);
+      const activeStaff = staffRows.filter((s) => s.active);
+      const visibleStaff = activeStaff.filter((s) => visible(s.id));
+      const planningLanes = planner
+        ? (await db.select({ staffOrder: rosterLaneLayouts.staffOrder, hiddenStaff: rosterLaneLayouts.hiddenStaff }).from(rosterLaneLayouts).where(layoutFor(input.venueId, start)))[0] ?? { staffOrder: [], hiddenStaff: [] }
+        : null;
       const rate = new Map(staffRows.map((s) => [s.id, s.hourlyRate]));
 
       const list = rows.map((s) => {
@@ -63,7 +73,7 @@ export const roster = {
         unpublished: list.filter((s) => !s.published).length,
       };
       // Leave overlapping this week — editors plan cover around it.
-      const staffIds = staffRows.map((s) => s.id);
+      const staffIds = staffRows.filter((s) => visible(s.id)).map((s) => s.id);
       const leave =
         editor && staffIds.length
           ? (
@@ -76,16 +86,14 @@ export const roster = {
       return {
         weekStart: start,
         days: Array.from({ length: 7 }, (_, i) => addDays(start, i)),
-        staff: staffRows
-          .filter((s) => s.active)
-          .map(({ hourlyRate, ...s }) => ({ ...s, hourlyRate: showCost ? hourlyRate : null })),
-        shifts: list,
+        staff: visibleStaff.map(({ hourlyRate, ...s }) => ({ ...s, hourlyRate: showCost ? hourlyRate : null })),
+        shifts: list.filter((s) => visible(s.userId)),
         totals,
         leave,
         canEdit: editor,
-        planningLanes: editor && me.role !== "staff"
-          ? (await db.select({ staffOrder: rosterLaneLayouts.staffOrder, hiddenStaff: rosterLaneLayouts.hiddenStaff }).from(rosterLaneLayouts).where(layoutFor(input.venueId, start)))[0] ?? { staffOrder: [], hiddenStaff: [] }
-          : null,
+        planningLanes,
+        visibilityPending: !!planningLanes && (planningLanes.hiddenStaff.length !== postedHidden.size || planningLanes.hiddenStaff.some((id) => !postedHidden.has(id))),
+        allPostedLanesHidden: !planner && activeStaff.length > 0 && visibleStaff.length === 0,
       };
     }),
 
@@ -167,6 +175,17 @@ export const roster = {
       const inWeek = and(eq(shifts.venueId, input.venueId), gte(shifts.date, start), lte(shifts.date, addDays(start, 6)));
       const { published, recipients } = await db.transaction(async (tx) => {
         const changed = await tx.update(shifts).set({ published: true }).where(and(inWeek, eq(shifts.published, false))).returning({ id: shifts.id });
+        if (context.me.role !== "staff") {
+          const [layout] = await tx.select({ hiddenStaff: rosterLaneLayouts.hiddenStaff }).from(rosterLaneLayouts).where(layoutFor(input.venueId, start));
+          const hiddenStaff = layout?.hiddenStaff ?? [];
+          if (hiddenStaff.length) {
+            await tx.insert(rosterPostedVisibility).values({ venueId: input.venueId, weekStart: start, hiddenStaff }).onConflictDoUpdate({
+              target: [rosterPostedVisibility.venueId, rosterPostedVisibility.weekStart], set: { hiddenStaff },
+            });
+          } else {
+            await tx.delete(rosterPostedVisibility).where(postedFor(input.venueId, start));
+          }
+        }
         const recipients = changed.length ? await tx.selectDistinct({ userId: shifts.userId }).from(shifts)
           .innerJoin(profiles, eq(profiles.userId, shifts.userId))
           .where(and(inWeek, eq(shifts.published, true), eq(profiles.active, true))) : [];

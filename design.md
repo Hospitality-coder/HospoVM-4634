@@ -47,4 +47,4 @@ Venue accent: Oriental Teahouse venues → cinnabar; David's → navy (with red 
 ## Motion
 Staggered fade-up on page load (motion, 40ms stagger). Path nodes pop in sequence. No gratuitous hover animation.
 - Progressive journeys use the existing cards, tracker tabs and venue filters. Show a stage number and distinguish the first Onboarding stage from later Career stages. Put My Journey immediately under Group Dashboard in the Overview navigation; keep the staff view focused on their one assigned journey.
-- Training Academy uses the same course cards and tabs for Ongoing, Completed and manager-only Hidden courses; the Team matrix keeps history. Roster lane controls sit in the existing name column when arranging staff, with a restore list above the grid and an explicit planning-only label.
+- Training Academy uses the same course cards and tabs for Ongoing, Completed and manager-only Hidden courses; the Team matrix keeps history. Roster lane controls sit in the existing name column when arranging staff, with a restore list above the grid. Lane order stays planning-only; Publish applies hidden lanes to the staff roster for that venue and week.
