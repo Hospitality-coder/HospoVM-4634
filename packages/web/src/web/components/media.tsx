@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { drivePreview } from "../../shared/drive-file";
 import { ExternalLink, FileText, Film, HardDrive } from "lucide-react";
 
 /** Turns YouTube / Vimeo / Drive links into embeddable URLs. */
@@ -59,32 +61,79 @@ function courseLink(raw: string) {
   return { url, google, pdf };
 }
 
-/** Keep Google authentication out of the course and avoid sending PDFs to a video player. */
-export function CourseResource({ url }: { url: string }) {
+function inlineDocument(raw: string) {
+  const link = courseLink(raw);
+  if (!link) return null;
+  const drive = drivePreview(link.url.href);
+  if (drive) return { src: drive, url: link.url.href, label: "Google Drive file" };
+  if (!link.google && link.pdf && link.url.protocol === "https:" && link.url.origin !== window.location.origin) {
+    return { src: link.url.href, url: link.url.href, label: "PDF" };
+  }
+  return null;
+}
+
+export function CoursePdf({ pdf }: { pdf: { name: string; url: string } }) {
+  return (
+    <section aria-label="Course PDF" className="space-y-2">
+      <div className="eyebrow">Course PDF · No Google sign-in</div>
+      <iframe src={pdf.url} title={`Preview: ${pdf.name}`} className="h-[clamp(19rem,60dvh,40rem)] w-full rounded-[12px] border border-line bg-white" />
+      <LinkList links={[{ label: `Open PDF: ${pdf.name}`, url: pdf.url }]} />
+      <p className="text-[12px] text-mute">If your device doesn’t display the preview, open the PDF in a separate tab.</p>
+    </section>
+  );
+}
+
+export function CourseResource({ url, name }: { url: string; name?: string }) {
+  return <CourseLinkResource key={url} url={url} name={name} />;
+}
+
+function CourseLinkResource({ url, name }: { url: string; name?: string }) {
+  const [show, setShow] = useState(false);
   const link = courseLink(url);
   if (!link) return <p className="text-[13px] text-mute">This resource link isn’t valid. Ask your course manager for an updated link.</p>;
   if (!link.google && !link.pdf && (embedUrl(link.url.href).kind === "iframe" || /\.(?:mp4|webm|ogv|mov|m4v)$/i.test(link.url.pathname))) {
     return <VideoEmbed url={link.url.href} />;
   }
+  const preview = inlineDocument(url);
   const label = link.google ? "Open in Google Drive" : link.pdf ? "Open PDF" : "Open course resource";
   return (
     <div className="space-y-2">
+      {preview && (
+        <>
+          <button type="button" onClick={() => setShow(!show)} aria-expanded={show} className="flex min-h-11 w-full items-center gap-3 rounded-[10px] border border-line bg-white/60 px-3 text-left text-[13px] font-semibold transition hover:border-gold">
+            <FileText className="size-4 text-mute" /> {show ? "Hide preview" : `Preview ${name ?? preview.label}`}
+          </button>
+          {show && <iframe src={preview.src} referrerPolicy="no-referrer" title={`Preview: ${name ?? preview.label}`} className="h-[clamp(19rem,60dvh,40rem)] w-full rounded-[12px] border border-line bg-white" />}
+        </>
+      )}
       <LinkList links={[{ label, url: link.url.href }]} />
-      <p className="text-[12px] text-mute">
-        Opens in a separate tab. {link.google ? "If Google asks for access, sign in with the account the file was shared with or ask the file owner for access." : "Return to the course when you’re done."}
-      </p>
+      {link.google && <p className="text-[12px] text-mute">If Google asks you to sign in, ask your course editor to attach a PDF copy you can open here.</p>}
     </div>
   );
 }
 
+const courseUrlPattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)<>]+)\)|(https?:\/\/[^\s<>"']+)/gi;
+const matchedUrl = (namedUrl: string | undefined, bareUrl: string) => namedUrl ?? bareUrl.replace(/[.,!?;:)\]}]+$/, "");
+
+export function courseDocumentLinks(text: string, alreadyShown?: string | null) {
+  const skip = alreadyShown ? inlineDocument(alreadyShown)?.src : undefined;
+  const docs = new Map<string, { url: string; name?: string }>();
+  for (const [, name, namedUrl, bareUrl] of text.matchAll(courseUrlPattern)) {
+    const url = matchedUrl(namedUrl, bareUrl);
+    const doc = inlineDocument(url);
+    if (doc && doc.src !== skip && !docs.has(doc.src)) docs.set(doc.src, { url, name });
+    if (docs.size >= 8) break;
+  }
+  return [...docs.values()];
+}
+
 function courseText(text: string) {
   // Accept pasted URLs and labelled Markdown links without rendering arbitrary HTML.
-  const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)<>]+)\)|(https?:\/\/[^\s<>"']+)/gi;
   const parts = [];
   let cursor = 0;
-  for (const match of text.matchAll(pattern)) {
+  for (const match of text.matchAll(courseUrlPattern)) {
     const [token, label, namedUrl, bareUrl] = match;
-    const raw = namedUrl ?? bareUrl.replace(/[.,!?;:)\]}]+$/, "");
+    const raw = matchedUrl(namedUrl, bareUrl);
     const link = courseLink(raw);
     if (!link) continue;
     parts.push(text.slice(cursor, match.index));

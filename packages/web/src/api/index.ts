@@ -1,3 +1,4 @@
+import { coursePdfStream } from "./routes/course-pdf-stream";
 import type { RouterClient } from "@orpc/server";
 import { createApp } from "./__core/app";
 import { auth } from "./auth";
@@ -60,6 +61,7 @@ export type AppRouter = typeof router;
 export type AppRouterClient = RouterClient<AppRouter>;
 
 const app = createApp(router);
+app.get("/api/training/modules/:moduleId/pdf/:pdfId", coursePdfStream);
 // No public sign-up: admin creates accounts server-side.
 app.post("/api/auth/sign-up/*", (c) => c.json({ message: "Sign-up is disabled." }, 403));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));

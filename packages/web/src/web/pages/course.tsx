@@ -4,7 +4,7 @@ import { ArrowLeft, Check, CheckCircle2, ChevronRight, Lock, Pencil, Plus, Trash
 import { useCourse, useCompleteModule, useSaveModule, useDeleteModule } from "@/queries/training";
 import { cn } from "@/lib/utils";
 import { Button, Card, ErrorNote, Field, Input, Loading, Modal, Pill, Progress, Reveal, Textarea } from "@/components/ui/kit";
-import { CourseResource, Prose } from "@/components/media";
+import { courseDocumentLinks, CoursePdf, CourseResource, Prose } from "@/components/media";
 import { Locked } from "@/components/locked";
 import { errCode } from "@/lib/api";
 import { useMe } from "@/lib/me";
@@ -111,8 +111,12 @@ function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boo
                 </div>
                 {c.canEdit && <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(active)}>Edit</Button>}
               </div>
-              {active.videoUrl && <div className="mb-5"><CourseResource url={active.videoUrl} /></div>}
+              {active.pdf && <div className="mb-5"><CoursePdf key={active.pdf.url} pdf={active.pdf} /></div>}
+              {active.videoUrl && <div className="mb-5"><CourseResource key={active.id} url={active.videoUrl} /></div>}
               {active.content && <Prose text={active.content} courseLinks />}
+              {courseDocumentLinks(active.content, active.videoUrl).map((doc) => (
+                <div className="mt-4" key={`${active.id}:${doc.url}`}><CourseResource {...doc} /></div>
+              ))}
               <ModuleAction key={active.id} mod={active} onNext={() => mods[idx + 1] && setActiveId(mods[idx + 1].id)} hasNext={!!mods[idx + 1]} />
             </Card>
           ) : (
@@ -209,6 +213,15 @@ function ModuleEditor({ courseId, mod, nextOrder, onClose }: { courseId: number;
   const [title, setTitle] = useState(mod?.title ?? "");
   const [content, setContent] = useState(mod?.content ?? "");
   const [videoUrl, setVideoUrl] = useState(mod?.videoUrl ?? "");
+  const [pdfMode, setPdfMode] = useState<"keep" | "upload" | "drive" | "remove">("keep");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfUrl, setPdfUrl] = useState("");
+  const [pdfError, setPdfError] = useState("");
+  const pdfChange = pdfMode === "upload" && pdfFile ? { kind: "upload" as const, file: pdfFile }
+    : pdfMode === "drive" ? { kind: "drive" as const, url: pdfUrl.trim() }
+      : pdfMode === "remove" ? { kind: "remove" as const } : undefined;
+  const changeMode = (mode: typeof pdfMode) => { setPdfMode(mode); setPdfFile(null); setPdfError(""); save.reset(); };
+  const busy = save.isPending || del.isPending;
   const [quiz, setQuiz] = useState<Quiz>(mod?.quiz?.map((x) => ({ ...x, answer: Math.max(0, x.answer) })) ?? []);
   const upd = (i: number, patch: Partial<Quiz[number]>) => setQuiz((qz) => qz.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
@@ -216,23 +229,23 @@ function ModuleEditor({ courseId, mod, nextOrder, onClose }: { courseId: number;
     <Modal
       open
       wide
-      onClose={onClose}
+      onClose={busy ? () => {} : onClose}
       eyebrow="Module"
       title={mod ? "Edit module" : "New module"}
       footer={
         <>
           {mod && (
-            <Button variant="danger" className="mr-auto" loading={del.isPending} icon={<Trash2 className="size-4" />} onClick={() => del.mutate({ id: mod.id }, { onSuccess: onClose })}>
+            <Button variant="danger" className="mr-auto" disabled={save.isPending} loading={del.isPending} icon={<Trash2 className="size-4" />} onClick={() => del.mutate({ id: mod.id }, { onSuccess: onClose })}>
               Delete
             </Button>
           )}
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button
             loading={save.isPending}
-            disabled={!title || quiz.some((x) => !x.q || x.options.filter(Boolean).length < 2)}
+            disabled={busy || !title || (pdfMode === "upload" && (!pdfFile || !!pdfError)) || (pdfMode === "drive" && !pdfUrl.trim()) || quiz.some((x) => !x.q || x.options.filter(Boolean).length < 2)}
             onClick={() =>
               save.mutate(
-                { id: mod?.id, courseId, sortOrder: mod?.sortOrder ?? nextOrder, title, content, videoUrl: videoUrl || null, quiz: quiz.map((x) => ({ ...x, options: x.options.filter(Boolean) })) },
+                { id: mod?.id, courseId, sortOrder: mod?.sortOrder ?? nextOrder, title, content, videoUrl: videoUrl.trim() || null, pdfChange, quiz: quiz.map((x) => ({ ...x, options: x.options.filter(Boolean) })) },
                 { onSuccess: onClose },
               )
             }
@@ -244,7 +257,34 @@ function ModuleEditor({ courseId, mod, nextOrder, onClose }: { courseId: number;
     >
       <div className="grid gap-4">
         <Field label="Title"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-        <Field label="Video or file link" hint="YouTube, Vimeo and direct video links play here. Google Drive files and PDFs open in a separate tab."><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://" /></Field>
+        <Field label="Video or file link" hint="Videos play in the module. Drive and PDF links get a preview when the source allows it. For a PDF that never asks staff to sign into Google, attach a copy below."><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://" /></Field>
+        <fieldset disabled={busy} className="space-y-3 rounded-[12px] border border-line bg-paper/60 p-3">
+          <legend className="px-1 text-[13px] font-semibold">Course PDF</legend>
+          <p className="text-[12px] text-mute">Staff with course access can open this copy without Google sign-in. Attaching a copy doesn’t change the original file’s sharing settings.</p>
+          {mod?.pdf && <p className="break-words text-[13px] font-medium">{pdfMode === "remove" ? "Will remove: " : pdfMode === "keep" ? "Attached: " : "Will replace: "}{mod.pdf.name}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant={pdfMode === "drive" ? "ink" : "secondary"} aria-pressed={pdfMode === "drive"} onClick={() => {
+              if (!pdfUrl && /https:\/\/drive\.google\.com\//i.test(videoUrl.trim())) setPdfUrl(videoUrl.trim());
+              changeMode("drive");
+            }}>Import PDF from Drive</Button>
+            <Button size="sm" variant={pdfMode === "upload" ? "ink" : "secondary"} aria-pressed={pdfMode === "upload"} onClick={() => changeMode("upload")}>Upload PDF</Button>
+            {mod?.pdf && pdfMode === "keep" && <Button size="sm" variant="ghost" onClick={() => changeMode("remove")}>Remove PDF</Button>}
+            {pdfMode !== "keep" && <Button size="sm" variant="ghost" onClick={() => changeMode("keep")}>Undo PDF change</Button>}
+          </div>
+          {pdfMode === "drive" && <Field label="Google Drive PDF link" hint="The PDF must allow downloads without Google sign-in. Otherwise, upload a copy you’re allowed to download."><Input type="url" maxLength={2048} value={pdfUrl} onChange={(e) => { setPdfUrl(e.target.value); save.reset(); }} placeholder="https://drive.google.com/file/d/…" /></Field>}
+          {pdfMode === "upload" && (
+            <Field label="Choose a PDF" hint={pdfFile ? `${pdfFile.name} · Ready to attach` : "PDF only, up to 20 MB."}>
+              <Input type="file" accept="application/pdf,.pdf" onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                const error = file && (file.size === 0 || file.size > 20 * 1024 * 1024) ? "Choose a non-empty PDF up to 20 MB." : "";
+                setPdfFile(error ? null : file); setPdfError(error); save.reset();
+              }} />
+            </Field>
+          )}
+          {pdfError && <p role="alert" className="text-[12px] text-cinnabar">{pdfError}</p>}
+          {(pdfMode === "drive" || pdfMode === "upload") && <p className="text-[12px] text-mute">The PDF will be attached when you save the module.</p>}
+          {save.error && <div role="alert" className="rounded-lg bg-cinnabar-soft p-2 text-[13px] text-cinnabar">{save.error.message}</div>}
+        </fieldset>
         <Field label="Content" hint="Blank line = new paragraph. Start lines with “- ” for bullets. Paste web links to make them clickable."><Textarea value={content} onChange={(e) => setContent(e.target.value)} className="min-h-[160px]" /></Field>
         <div>
           <div className="mb-2 flex items-center justify-between">

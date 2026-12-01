@@ -3,12 +3,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { courses, hiddenCourses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingSteps } from "../database/schema";
+import { courses, hiddenCourses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingSteps, attachments } from "../database/schema";
 import { need, can, scopeVenues, type Me } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
 import { refreshAssignment } from "../lib/onboarding";
 import { sendPush } from "../lib/push";
 import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttachments, attachmentKeys } from "../lib/attachments";
+import { coursePdfChange, storeCoursePdf } from "../lib/course-pdf";
+import { deleteObjects } from "../lib/s3";
 import { computePerms } from "../lib/permissions";
 import type { Role } from "../../shared/modules";
 
@@ -68,6 +70,35 @@ async function needCourseEditor(me: Me, courseId: number) {
   if (course.venueId != null) scopeVenues(me, course.venueId);
 }
 
+// Private copies follow the course's published/venue, editor, assignment and journey access.
+async function canReadCoursePdf(me: Me, course: typeof courses.$inferSelect) {
+  if (can(me, "training", "edit") && (course.venueId == null || me.venueIds.includes(course.venueId))) return true;
+  if (me.onboarding) {
+    const [step] = await db.select({ id: onboardingSteps.id }).from(onboardingSteps).where(and(eq(onboardingSteps.journeyId, me.onboarding.journeyId), eq(onboardingSteps.courseId, course.id))).limit(1);
+    if (step) return true;
+  }
+  if (!course.published) return false;
+  if (course.venueId == null || me.venueIds.includes(course.venueId)) return true;
+  const [assignment] = await db.select({ courseId: courseAssignments.courseId }).from(courseAssignments).where(and(eq(courseAssignments.courseId, course.id), eq(courseAssignments.userId, me.id))).limit(1);
+  return !!assignment;
+}
+
+const isModulePdf = (moduleId: number) => and(eq(attachments.ownerType, "course_module"), eq(attachments.ownerId, moduleId));
+
+export async function authorizedCoursePdf(me: Me, moduleId: number, pdfId: number) {
+  const [mod] = await db.select({ courseId: courseModules.courseId }).from(courseModules).where(eq(courseModules.id, moduleId));
+  if (!mod) throw new ORPCError("NOT_FOUND");
+  const course = await needCourse(me, mod.courseId);
+  if (!(await canReadCoursePdf(me, course))) throw new ORPCError("FORBIDDEN");
+  const [pdf] = await db.select({ key: attachments.key, name: attachments.name, size: attachments.size }).from(attachments).where(and(isModulePdf(moduleId), eq(attachments.id, pdfId)));
+  if (!pdf) throw new ORPCError("NOT_FOUND");
+  return pdf;
+}
+
+function discardCoursePdfs(files: { key: string }[]) {
+  if (files.length) void deleteObjects(files.map((file) => file.key)).catch((e) => console.error("[course-pdf] cleanup failed", e));
+}
+
 const quizZ = z.array(z.object({ q: z.string(), options: z.array(z.string()).min(2), answer: z.number() })).nullish();
 
 export const training = {
@@ -102,11 +133,15 @@ export const training = {
     const mods = (await db.select().from(courseModules).where(eq(courseModules.courseId, c.id))).sort((a, b) => a.sortOrder - b.sortOrder);
     const done = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, context.me.id));
     const editor = can(context.me, "training", "edit") && (c.venueId == null || context.me.venueIds.includes(c.venueId));
+    const pdfRows = mods.length && await canReadCoursePdf(context.me, c) ? await db.select({ id: attachments.id, moduleId: attachments.ownerId, name: attachments.name })
+      .from(attachments).where(and(eq(attachments.ownerType, "course_module"), inArray(attachments.ownerId, mods.map((m) => m.id)))) : [];
+    const pdfs = new Map(pdfRows.map((pdf) => [pdf.moduleId, { name: pdf.name ?? "Course PDF", url: `/api/training/modules/${pdf.moduleId}/pdf/${pdf.id}` }]));
     return {
       ...c,
       canEdit: editor,
       modules: mods.map((m) => ({
         ...m,
+        pdf: pdfs.get(m.id) ?? null,
         // Hide answers from learners
         quiz: m.quiz?.map((q) => ({ q: q.q, options: q.options, answer: editor ? q.answer : -1 })) ?? null,
         completed: done.some((d) => d.moduleId === m.id),
@@ -164,18 +199,41 @@ export const training = {
 
   deleteCourse: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     await needCourseEditor(context.me, input.id);
-    await db.delete(courses).where(eq(courses.id, input.id));
+    const old = await db.transaction(async (tx) => {
+      const modules = tx.select({ id: courseModules.id }).from(courseModules).where(eq(courseModules.courseId, input.id));
+      const files = await tx.delete(attachments).where(and(eq(attachments.ownerType, "course_module"), inArray(attachments.ownerId, modules))).returning({ key: attachments.key });
+      await tx.delete(courses).where(eq(courses.id, input.id));
+      return files;
+    });
+    discardCoursePdfs(old);
     return { ok: true };
   }),
 
   saveModule: member
-    .input(z.object({ id: z.number().optional(), courseId: z.number(), sortOrder: z.number(), title: z.string().min(1), content: z.string(), videoUrl: z.string().nullish(), quiz: quizZ }))
+    .input(z.object({ id: z.number().optional(), courseId: z.number(), sortOrder: z.number(), title: z.string().min(1), content: z.string(), videoUrl: z.string().nullish(), quiz: quizZ, pdfChange: coursePdfChange.optional() }))
     .handler(async ({ context, input }) => {
       await needCourseEditor(context.me, input.courseId);
-      const { id, ...rest } = input;
-      const vals = { ...rest, videoUrl: rest.videoUrl || null, quiz: rest.quiz?.length ? rest.quiz : null };
-      if (id) await db.update(courseModules).set(vals).where(and(eq(courseModules.id, id), eq(courseModules.courseId, input.courseId)));
-      else await db.insert(courseModules).values(vals);
+      const { id, pdfChange, ...rest } = input;
+      const existing = id ? and(eq(courseModules.id, id), eq(courseModules.courseId, input.courseId)) : undefined;
+      if (existing && !(await db.select({ id: courseModules.id }).from(courseModules).where(existing)).length) throw new ORPCError("NOT_FOUND");
+      const pdf = pdfChange && pdfChange.kind !== "remove" ? await storeCoursePdf(pdfChange) : null;
+      try {
+        const old = await db.transaction(async (tx) => {
+          const vals = { ...rest, videoUrl: rest.videoUrl || null, quiz: rest.quiz?.length ? rest.quiz : null };
+          const [mod] = existing
+            ? await tx.update(courseModules).set(vals).where(existing).returning({ id: courseModules.id })
+            : await tx.insert(courseModules).values(vals).returning({ id: courseModules.id });
+          if (!mod) throw new ORPCError("NOT_FOUND");
+          if (!pdfChange) return [];
+          const files = await tx.delete(attachments).where(isModulePdf(mod.id)).returning({ key: attachments.key });
+          if (pdf) await tx.insert(attachments).values({ ...pdf, ownerType: "course_module", ownerId: mod.id, kind: "pdf", mime: "application/pdf", uploadedBy: context.me.id });
+          return files;
+        });
+        discardCoursePdfs(old);
+      } catch (e) {
+        if (pdf) discardCoursePdfs([pdf]);
+        throw e;
+      }
       return { ok: true };
     }),
 
@@ -184,7 +242,12 @@ export const training = {
     const [module] = await db.select({ courseId: courseModules.courseId }).from(courseModules).where(eq(courseModules.id, input.id));
     if (!module) throw new ORPCError("NOT_FOUND");
     await needCourseEditor(context.me, module.courseId);
-    await db.delete(courseModules).where(eq(courseModules.id, input.id));
+    const old = await db.transaction(async (tx) => {
+      const files = await tx.delete(attachments).where(isModulePdf(input.id)).returning({ key: attachments.key });
+      await tx.delete(courseModules).where(eq(courseModules.id, input.id));
+      return files;
+    });
+    discardCoursePdfs(old);
     return { ok: true };
   }),
 

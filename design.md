@@ -51,4 +51,4 @@ Staggered fade-up on page load (motion, 40ms stagger). Path nodes pop in sequenc
 
 - Users & Access uses the existing Edit modal and form controls for a dedicated Journey stage picker. Show the current placement and the Stage 1 access warning beside the picker. Managers see a venue-scoped staff list and journey-only Edit modal; all other account controls stay admin-only.
 
-- Course player keeps a sticky return bar beneath the mobile header and at the top on desktop, even while loading or after an error. Google files and PDFs use direct external links, not embedded sign-in screens; keep inline playback for supported videos.
+- Course player keeps a sticky return bar beneath the mobile header and at the top on desktop, even while loading or after an error. Supported Drive files and direct PDFs get an inline preview and a separate-tab fallback. In the module editor, show a Course PDF section for a private PDF upload or a copy imported from a downloadable Drive link. The attached PDF has an inline preview and a separate-tab fallback, using only course access, and appears above linked resources without replacing a video.

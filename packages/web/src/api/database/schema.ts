@@ -394,9 +394,9 @@ export const messages = sqliteTable("messages", {
   createdAt: ts("created_at").$defaultFn(now),
 });
 
-/* ───────────── Attachments (chat, announcements, certificates) ───────────── */
+/* ───────────── Attachments (chat, announcements, certificates, course PDFs) ───────────── */
 
-/** ownerType: message | announcement | cert · kind: image | video | audio | pdf */
+/** ownerType: message | announcement | cert | course_module · kind: image | video | audio | pdf */
 export const attachments = sqliteTable("attachments", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerType: text("owner_type").notNull(),
@@ -404,7 +404,7 @@ export const attachments = sqliteTable("attachments", {
   kind: text("kind").notNull(),
   /** Object key in the bucket. */
   key: text("key").notNull(),
-  /** Public URL — null for private files (certificates), which are served through signed links. */
+  /** Public URL — null for private files, which are served through gated routes or signed links. */
   url: text("url"),
   name: text("name"),
   mime: text("mime").notNull(),
