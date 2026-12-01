@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, FileText, Maximize2 } from "lucide-react";
 import { Button, Loading } from "./ui/kit";
 
-function PdfContent({ file }: { file: CourseDocument }) {
+function PdfContent({ file, inline = false }: { file: CourseDocument; inline?: boolean }) {
   const [loaded, setLoaded] = useState<typeof import("./course-pdf-pages") | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -10,18 +10,50 @@ function PdfContent({ file }: { file: CourseDocument }) {
     void import("./course-pdf-pages").then((module) => { if (active) setLoaded(module); }, () => { if (active) setFailed(true); });
     return () => { active = false; };
   }, []);
-  if (failed) return <p role="alert" className="p-6 text-center text-[13px] text-mute">The PDF viewer didn’t load. Go back to the module and try again.</p>;
-  if (!loaded) return <Loading label="Loading PDF viewer…" />;
-  return <loaded.default src={file.src} title={file.title} attached={file.kind === "attached"} />;
+  if (failed) return <p role="alert" className="p-6 text-center text-[13px] text-mute">{inline ? "The PDF preview didn’t load. Try Expand to open the full viewer." : "The PDF viewer didn’t load. Go back to the module and try again."}</p>;
+  if (!loaded) return <Loading label={inline ? "Loading PDF preview…" : "Loading PDF viewer…"} />;
+  return <loaded.default src={file.src} title={file.title} attached={file.kind === "attached"} inline={inline} />;
 }
 
 export type CourseDocument = { title: string; src: string; kind: "attached" | "pdf" | "drive"; original?: string };
 
-export function DocumentButton({ title, onClick }: { title: string; onClick: () => void }) {
+function DriveFrame({ file, inline = false }: { file: CourseDocument; inline?: boolean }) {
+  return <iframe src={file.src} title={`Preview: ${file.title}`} referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin" loading={inline ? "lazy" : undefined} className={inline ? "size-full bg-white" : "min-h-0 w-full flex-1 bg-white"} />;
+}
+
+export function CourseDocumentPreview({ file, onOpen }: { file: CourseDocument; onOpen: (file: CourseDocument) => void }) {
+  const heading = useId();
+  const frame = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const drive = file.kind === "drive";
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || drive) return;
+    if (typeof IntersectionObserver === "undefined") { setNear(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) { setNear(true); observer.disconnect(); }
+    }, { rootMargin: "240px" });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [drive]);
+
   return (
-    <button type="button" onClick={onClick} className="flex min-h-11 w-full items-center gap-3 rounded-[10px] border border-line bg-white/60 px-3 text-left text-[13px] font-semibold transition hover:border-gold">
-      <FileText aria-hidden="true" className="size-4 shrink-0 text-mute" /> <span className="min-w-0 break-words">{title}</span>
-    </button>
+    <section aria-labelledby={heading} className="min-w-0 overflow-hidden rounded-[12px] border border-line bg-card">
+      <div className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
+        <span className="grid size-9 shrink-0 place-items-center rounded-[8px] bg-gold-soft text-[#7d5f26]"><FileText aria-hidden="true" className="size-4" /></span>
+        <div className="min-w-0 flex-1">
+          <h3 id={heading} className="break-words text-[13px] leading-snug font-semibold text-ink">{file.title}</h3>
+          <p className="mt-0.5 text-[11.5px] text-mute">{drive ? "Google Drive preview" : file.kind === "attached" ? "PDF · First page · No Google sign-in" : "PDF · First page"}</p>
+        </div>
+        <Button variant="secondary" className="min-h-11 shrink-0" aria-label={`Expand ${file.title}`} icon={<Maximize2 className="size-3.5" aria-hidden="true" />} onClick={() => onOpen(file)}>Expand</Button>
+      </div>
+      <div ref={frame} className="flex h-[clamp(16rem,54svh,30rem)] min-w-0 flex-col justify-center overflow-hidden border-t border-line bg-paper-2">
+        {drive ? (
+          <div inert className="pointer-events-none size-full"><DriveFrame file={file} inline /></div>
+        ) : near ? <PdfContent file={file} inline /> : <p className="p-4 text-center text-[13px] text-mute">PDF preview loads as you scroll.</p>}
+      </div>
+      {drive && <p className="border-t border-line px-3 py-2 text-[12px] text-mute sm:px-4">Use Expand to browse the file. If Google blocks the preview, ask your course editor to attach a PDF copy.</p>}
+    </section>
   );
 }
 
@@ -54,7 +86,7 @@ export function CourseDocumentViewer({ file, onClose }: { file: CourseDocument; 
           </div>
         </header>
         {file.kind === "drive" ? (
-          <iframe src={file.src} title={`Preview: ${file.title}`} referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin" className="min-h-0 w-full flex-1 bg-white" />
+          <DriveFrame file={file} />
         ) : (
           <PdfContent file={file} />
         )}

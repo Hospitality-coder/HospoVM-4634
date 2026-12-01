@@ -1,4 +1,4 @@
-import { DocumentButton, type CourseDocument } from "./course-document";
+import { CourseDocumentPreview, type CourseDocument } from "./course-document";
 import { drivePreview } from "../../shared/drive-file";
 import { ExternalLink, FileText, Film, HardDrive } from "lucide-react";
 
@@ -73,12 +73,7 @@ function inlineDocument(raw: string, title?: string): CourseDocument | null {
 }
 
 export function CoursePdf({ pdf, onOpen }: { pdf: { name: string; url: string }; onOpen: (file: CourseDocument) => void }) {
-  return (
-    <section aria-label="Course PDF" className="space-y-2">
-      <div className="eyebrow">Course PDF · No Google sign-in</div>
-      <DocumentButton title={`Open PDF: ${pdf.name}`} onClick={() => onOpen({ title: pdf.name, src: pdf.url, kind: "attached" })} />
-    </section>
-  );
+  return <CourseDocumentPreview key={pdf.url} file={{ title: pdf.name, src: pdf.url, kind: "attached" }} onOpen={onOpen} />;
 }
 
 export function CourseResource({ url, onOpen }: { url: string; onOpen: (file: CourseDocument) => void }) {
@@ -88,13 +83,34 @@ export function CourseResource({ url, onOpen }: { url: string; onOpen: (file: Co
     return <VideoEmbed url={link.url.href} />;
   }
   const preview = inlineDocument(url);
-  if (preview) return <DocumentButton title={`Preview ${preview.title}`} onClick={() => onOpen(preview)} />;
+  if (preview) return <CourseDocumentPreview key={preview.src} file={preview} onOpen={onOpen} />;
   const label = link.google ? "Open in Google Drive" : link.pdf ? "Open PDF" : "Open course resource";
   return <LinkList links={[{ label, url: link.url.href }]} />;
 }
 
 const courseUrlPattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)<>]+)\)|(https?:\/\/[^\s<>"']+)/gi;
 const matchedUrl = (namedUrl: string | undefined, bareUrl: string) => namedUrl ?? bareUrl.replace(/[.,!?;:)\]}]+$/, "");
+
+function courseDocumentLinks(text: string, resourceUrl?: string | null) {
+  const skip = resourceUrl ? inlineDocument(resourceUrl)?.src : undefined;
+  const files = new Map<string, CourseDocument>();
+  for (const [, label, namedUrl, bareUrl] of text.matchAll(courseUrlPattern)) {
+    const file = inlineDocument(matchedUrl(namedUrl, bareUrl), label);
+    if (file && file.src !== skip && !files.has(file.src)) files.set(file.src, file);
+    if (files.size >= 8) break; // Other links still open from the module text.
+  }
+  return [...files.values()];
+}
+
+export function CourseTextPreviews({ text, resourceUrl, onOpen }: { text: string; resourceUrl?: string | null; onOpen: (file: CourseDocument) => void }) {
+  const files = courseDocumentLinks(text, resourceUrl);
+  if (!files.length) return null;
+  return (
+    <div className="mt-4 space-y-4">
+      {files.map((file) => <CourseDocumentPreview key={file.src} file={file} onOpen={onOpen} />)}
+    </div>
+  );
+}
 
 function courseText(text: string, onOpen: (file: CourseDocument) => void) {
   // Accept pasted URLs and labelled Markdown links without rendering arbitrary HTML.

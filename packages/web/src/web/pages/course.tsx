@@ -4,7 +4,7 @@ import { ArrowLeft, Check, CheckCircle2, ChevronRight, Lock, Pencil, Plus, Trash
 import { useCourse, useCompleteModule, useSaveModule, useDeleteModule } from "@/queries/training";
 import { cn } from "@/lib/utils";
 import { Button, Card, ErrorNote, Field, Input, Loading, Modal, Pill, Progress, Reveal, Textarea } from "@/components/ui/kit";
-import { CoursePdf, CourseResource, Prose } from "@/components/media";
+import { CoursePdf, CourseResource, CourseTextPreviews, Prose } from "@/components/media";
 import { CourseDocumentViewer, type CourseDocument } from "@/components/course-document";
 import { Locked } from "@/components/locked";
 import { errCode } from "@/lib/api";
@@ -97,7 +97,7 @@ function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boo
           </Card>
         </Reveal>
 
-        <Reveal i={2}>
+        <Reveal i={2} className="min-w-0">
           {allDone && (
             <div className="mb-4 flex items-center gap-3 rounded-[14px] border border-jade/30 bg-jade-soft px-4 py-3 text-[13px] text-jade">
               <Trophy className="size-5" /> Course complete — nicely done.
@@ -113,9 +113,12 @@ function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boo
                 </div>
                 {c.canEdit && <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(active)}>Edit</Button>}
               </div>
-              {active.pdf && <div className="mb-5"><CoursePdf key={active.pdf.url} pdf={active.pdf} onOpen={setFile} /></div>}
+              {active.pdf && <div className="mb-5"><CoursePdf pdf={active.pdf} onOpen={setFile} /></div>}
               {active.videoUrl && <div className="mb-5"><CourseResource key={active.id} url={active.videoUrl} onOpen={setFile} /></div>}
-              {active.content && <Prose text={active.content} onOpenCourseDocument={setFile} />}
+              {active.content && <>
+                <Prose text={active.content} onOpenCourseDocument={setFile} />
+                <CourseTextPreviews key={active.id} text={active.content} resourceUrl={active.videoUrl} onOpen={setFile} />
+              </>}
               <ModuleAction key={active.id} mod={active} onNext={() => mods[idx + 1] && setActiveId(mods[idx + 1].id)} hasNext={!!mods[idx + 1]} />
             </Card>
           ) : (
