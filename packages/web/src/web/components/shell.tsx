@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { Lock, LogOut, Menu, X, ChevronDown, Building2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
-import { useMe } from "@/lib/me";
+import { canOpenUsersAccess, useMe } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
 import { signOut } from "@/lib/auth";
 import { NAV, STAFF_LOCKED_PREVIEW, type NavItem } from "@/lib/nav";
@@ -20,6 +20,7 @@ function useVisibleNav() {
       .map((i): (NavItem & { locked?: boolean }) | null => {
         if (i.href === "/onboarding") return me.role === "staff" || me.onboarding ? i : null;
         if (i.href === "/onboarding/review" && me.role === "staff") return null;
+        if (i.href === "/admin/users") return canOpenUsersAccess(me) ? i : null;
         if (i.adminOnly) return me.role === "admin" ? i : null;
         if (!i.module) return i;
         if (i.alternateModule && enabled[i.alternateModule] !== false && me.perms[i.alternateModule] !== "none") return i;

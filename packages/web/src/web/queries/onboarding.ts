@@ -14,6 +14,10 @@ export const useSendBack = () => useAction(orpc.onboarding.sendBack.mutationOpti
 export const useRestartOnboarding = () => useAction(orpc.onboarding.restart.mutationOptions(), keys, "Current journey restarted");
 export const useJourneyOptions = (enabled: boolean) => useQuery({ ...orpc.onboarding.journeys.queryOptions(), enabled });
 
+export const useStageEditorStaff = () => useQuery(orpc.onboarding.stageEditorStaff.queryOptions());
+export const useStageEditorOptions = (userId: string) => useQuery(orpc.onboarding.stageEditorOptions.queryOptions({ input: { userId }, refetchOnMount: "always" }));
+export const useChangeStaffStage = () => useAction(orpc.onboarding.changeStaffStage.mutationOptions(), [...keys, orpc.me.key()], "Journey stage updated");
+
 /* Admin builder */
 export const useJourneysAdmin = () => useQuery(orpc.onboardingAdmin.list.queryOptions());
 export const useBuilderCourses = () => useQuery(orpc.onboardingAdmin.courses.queryOptions());

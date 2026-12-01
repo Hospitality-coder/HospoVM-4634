@@ -47,7 +47,7 @@ export const NAV: NavGroup[] = [
   {
     title: "Admin",
     items: [
-      { label: "Users & Access", href: "/admin/users", icon: UserCog, adminOnly: true },
+      { label: "Users & Access", href: "/admin/users", icon: UserCog },
       { label: "Journey Builder", href: "/admin/onboarding", icon: Workflow, adminOnly: true },
       { label: "Search & Ask AI", href: "/admin/help", icon: Search, adminOnly: true },
       { label: "Group Settings", href: "/admin/settings", icon: Settings2, adminOnly: true },

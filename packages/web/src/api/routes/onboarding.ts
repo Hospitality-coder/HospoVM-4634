@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
@@ -12,23 +12,75 @@ import { journeyState, refreshAssignment } from "../lib/onboarding";
 import { journeyPosition, matchingJourneyStages } from "../../shared/journey-position";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Store = Tx | typeof db;
+type Assignment = typeof onboardingAssignments.$inferSelect;
 const currentFor = (userId: string) => eq(onboardingAssignments.userId, userId);
 const currentStage = (userId: string, journeyId: number) => and(currentFor(userId), eq(onboardingAssignments.journeyId, journeyId));
 const target = z.object({ userId: z.string(), journeyId: z.number().int().positive() });
 const staleStage = () => new ORPCError("CONFLICT", { message: "The current journey changed. Reopen the review and try again." });
 
-async function nextJourney(store: Tx | typeof db, userId: string, current?: typeof onboardingAssignments.$inferSelect) {
+async function nextJourney(store: Store, userId: string, current?: Assignment) {
   if (current && current.status !== "approved") return null;
   const [p] = await store.select().from(profiles).where(eq(profiles.userId, userId));
   if (!p?.active) return null;
   const [all, history] = await Promise.all([
     store.select().from(onboardingJourneys).where(eq(onboardingJourneys.active, true)),
-    store.select({ journeyId: onboardingHistory.journeyId }).from(onboardingHistory).where(eq(onboardingHistory.userId, userId)),
+    store.select({ journeyId: onboardingHistory.journeyId }).from(onboardingHistory).where(and(eq(onboardingHistory.userId, userId), isNotNull(onboardingHistory.approvedAt))),
   ]);
   const stages = matchingJourneyStages(all, p.primaryVenueId, journeyPosition(p.role, p.position));
-  const next = current ? stages.find((j) => j.stageOrder > current.stageOrder && j.id !== current.journeyId && !history.some((h) => h.journeyId === j.id)) : stages.find((j) => j.stageOrder === 1);
+  // After a backward placement, a shared fallback must not repeat an approved stage in this path.
+  const approvedStages = new Set(stages.filter((j) => history.some((h) => h.journeyId === j.id)).map((j) => j.stageOrder));
+  const next = current ? stages.find((j) => j.stageOrder > current.stageOrder && j.id !== current.journeyId && !approvedStages.has(j.stageOrder)) : stages.find((j) => j.stageOrder === 1);
   if (!next || !(await store.$count(onboardingSteps, eq(onboardingSteps.journeyId, next.id)))) return null;
   return { id: next.id, name: next.name, stageOrder: next.stageOrder };
+}
+
+function needStageEditor(me: Me) {
+  if (me.role === "admin") return;
+  if (me.role !== "manager") throw new ORPCError("FORBIDDEN");
+  need(me, "onboarding", "edit");
+}
+
+function scopedStaff(store: Store, me: Me) {
+  return and(eq(profiles.role, "staff"), eq(profiles.active, true), me.role === "admin" ? undefined : inArray(profiles.userId,
+    store.select({ id: userVenues.userId }).from(userVenues).where(inArray(userVenues.venueId, me.venueIds)),
+  ));
+}
+
+async function editableStages(store: Store, me: Me, userId: string) {
+  const [p] = await store.select({ venueId: profiles.primaryVenueId, position: profiles.position }).from(profiles)
+    .where(and(eq(profiles.userId, userId), scopedStaff(store, me)));
+  if (!p) throw new ORPCError("NOT_FOUND", { message: "Active staff account not found in your scope." });
+  const ready = store.selectDistinct({ id: onboardingSteps.journeyId }).from(onboardingSteps);
+  const stages = matchingJourneyStages(await store.select({
+    id: onboardingJourneys.id, name: onboardingJourneys.name, stageOrder: onboardingJourneys.stageOrder,
+    venueId: onboardingJourneys.venueId, position: onboardingJourneys.position,
+  }).from(onboardingJourneys).where(and(eq(onboardingJourneys.active, true), inArray(onboardingJourneys.id, ready))), p.venueId, journeyPosition("staff", p.position));
+  // Only the most specific eligible template in each stage belongs in this person's picker.
+  return stages.filter((stage, i) => stage.stageOrder > 0 && (i === 0 || stage.stageOrder !== stages[i - 1].stageOrder))
+    .map(({ id, name, stageOrder }) => ({ id, name, stageOrder }));
+}
+
+/** Preserve both completed and paused placements; a stage lives in either the active row or history. */
+async function placeStage(tx: Tx, userId: string, next: { id: number; stageOrder: number }, current?: Assignment) {
+  const historyKey = and(eq(onboardingHistory.userId, userId), eq(onboardingHistory.journeyId, next.id));
+  const [prior] = await tx.select().from(onboardingHistory).where(historyKey);
+  if (current) {
+    const { status: _status, ...snapshot } = current;
+    await tx.insert(onboardingHistory).values(snapshot).onConflictDoUpdate({
+      target: [onboardingHistory.userId, onboardingHistory.journeyId], set: snapshot,
+    });
+  }
+  const stage = {
+    journeyId: next.id, stageOrder: next.stageOrder, isOnboarding: next.stageOrder === 1,
+    status: prior?.approvedAt != null ? "approved" : "in_progress",
+    approvedBy: prior?.approvedBy ?? null, approvedAt: prior?.approvedAt ?? null,
+    note: prior?.note ?? null, startedAt: prior ? prior.startedAt : new Date(),
+  };
+  if (current) await tx.update(onboardingAssignments).set(stage).where(currentStage(userId, current.journeyId));
+  else await tx.insert(onboardingAssignments).values({ userId, ...stage });
+  if (prior) await tx.delete(onboardingHistory).where(historyKey);
+  return !!prior;
 }
 
 async function assertManages(me: Me, userId: string, level: "view" | "edit" = "view") {
@@ -142,7 +194,7 @@ export const onboarding = {
     if (!u) throw new ORPCError("NOT_FOUND");
     const [a] = await db.select().from(onboardingAssignments).where(currentFor(input.userId));
     const history = await db.select({ id: onboardingHistory.journeyId, name: onboardingJourneys.name, stageOrder: onboardingHistory.stageOrder, approvedAt: onboardingHistory.approvedAt })
-      .from(onboardingHistory).innerJoin(onboardingJourneys, eq(onboardingHistory.journeyId, onboardingJourneys.id)).where(eq(onboardingHistory.userId, input.userId));
+      .from(onboardingHistory).innerJoin(onboardingJourneys, eq(onboardingHistory.journeyId, onboardingJourneys.id)).where(and(eq(onboardingHistory.userId, input.userId), isNotNull(onboardingHistory.approvedAt)));
     const [j] = a ? await db.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, a.journeyId)) : [];
     const st = a ? await journeyState(input.userId, a.journeyId) : [];
     return {
@@ -154,17 +206,58 @@ export const onboarding = {
 
   assign: member.input(target).handler(async ({ context, input }) => {
     await assertManages(context.me, input.userId, "edit");
-    await db.transaction(async (tx) => {
+    const resumed = await db.transaction(async (tx) => {
       const [a] = await tx.select().from(onboardingAssignments).where(currentFor(input.userId));
       const next = await nextJourney(tx, input.userId, a);
       if (next?.id !== input.journeyId) throw new ORPCError("CONFLICT", { message: "Only the next stage in this person's path can be assigned, after approval of their current stage." });
-      const stage = { journeyId: next.id, stageOrder: next.stageOrder, isOnboarding: next.stageOrder === 1, status: "in_progress", approvedBy: null, approvedAt: null, note: null, startedAt: new Date() } as const;
-      if (a) {
-        const { status: _status, ...history } = a;
-        await tx.insert(onboardingHistory).values(history);
-        await tx.update(onboardingAssignments).set(stage).where(currentStage(input.userId, a.journeyId));
-      } else await tx.insert(onboardingAssignments).values({ userId: input.userId, ...stage });
+      return placeStage(tx, input.userId, next, a);
     });
+    if (resumed) await refreshAssignment(input.userId, input.journeyId);
+    return { ok: true };
+  }),
+
+  /** The journey-only directory for Users & Access, separate from admin account data. */
+  stageEditorStaff: member.handler(async ({ context }) => {
+    const me = context.me;
+    needStageEditor(me);
+    const rows = await db.select({
+      id: user.id, name: user.name, position: profiles.position, avatarColor: profiles.avatarColor,
+      journeyName: onboardingJourneys.name, stageOrder: onboardingAssignments.stageOrder,
+    }).from(profiles).innerJoin(user, eq(user.id, profiles.userId))
+      .leftJoin(onboardingAssignments, eq(onboardingAssignments.userId, user.id))
+      .leftJoin(onboardingJourneys, eq(onboardingJourneys.id, onboardingAssignments.journeyId))
+      .where(scopedStaff(db, me));
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  }),
+
+  stageEditorOptions: member.input(target.pick({ userId: true })).handler(async ({ context, input }) => {
+    needStageEditor(context.me);
+    return db.transaction(async (tx) => {
+      const stages = await editableStages(tx, context.me, input.userId);
+      const [current] = await tx.select({
+        id: onboardingAssignments.journeyId, name: onboardingJourneys.name,
+        stageOrder: onboardingAssignments.stageOrder, status: onboardingAssignments.status,
+      }).from(onboardingAssignments).innerJoin(onboardingJourneys, eq(onboardingJourneys.id, onboardingAssignments.journeyId))
+        .where(currentFor(input.userId));
+      const approved = await tx.select({ id: onboardingHistory.journeyId }).from(onboardingHistory)
+        .where(and(eq(onboardingHistory.userId, input.userId), isNotNull(onboardingHistory.approvedAt)));
+      return { current: current ?? null, stages: stages.map((s) => ({ ...s, approved: approved.some((a) => a.id === s.id) || (current?.id === s.id && current.status === "approved") })) };
+    });
+  }),
+
+  changeStaffStage: member.input(target.extend({ expectedJourneyId: target.shape.journeyId.nullable() })).handler(async ({ context, input }) => {
+    needStageEditor(context.me);
+    await db.transaction(async (tx) => {
+      const stages = await editableStages(tx, context.me, input.userId);
+      const [current] = await tx.select().from(onboardingAssignments).where(currentFor(input.userId));
+      if ((current?.journeyId ?? null) !== input.expectedJourneyId) {
+        throw new ORPCError("CONFLICT", { message: "The current stage changed. Refresh the account and try again." });
+      }
+      const next = stages.find((s) => s.id === input.journeyId);
+      if (!next) throw new ORPCError("CONFLICT", { message: "Choose an active stage with steps in this staff member's current path." });
+      if (current?.journeyId !== next.id) await placeStage(tx, input.userId, next, current);
+    });
+    await refreshAssignment(input.userId, input.journeyId);
     return { ok: true };
   }),
 

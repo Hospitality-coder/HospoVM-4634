@@ -8,7 +8,7 @@ import { Loading } from "./components/ui/kit";
 import { Locked } from "./components/locked";
 import { useMeQuery } from "./queries/me";
 import { errCode } from "./lib/api";
-import { MeProvider, useMe } from "./lib/me";
+import { canOpenUsersAccess, MeProvider, useMe } from "./lib/me";
 import { VenueProvider } from "./lib/venue";
 import type { ModuleKey } from "../shared/modules";
 import { restoreRoute, useRememberRoute } from "./lib/route-memory";
@@ -62,6 +62,10 @@ function Home() {
   return <Dashboard />;
 }
 
+function UsersAccess() {
+  return canOpenUsersAccess(useMe()) ? <AdminUsers /> : <Locked reason="permission" />;
+}
+
 function AppRoutes() {
   const [location] = useLocation();
   useRememberRoute(location);
@@ -88,7 +92,7 @@ function AppRoutes() {
         <Route path="/account" component={Account} />
         <Route path="/soon/:key" component={Soon} />
         <Route path="/billing" component={guard(Billing, undefined, true)} />
-        <Route path="/admin/users" component={guard(AdminUsers, undefined, true)} />
+        <Route path="/admin/users" component={UsersAccess} />
         <Route path="/admin/settings" component={guard(AdminSettings, undefined, true)} />
         <Route path="/admin/help" component={guard(AdminHelp, undefined, true)} />
         <Route path="/admin/onboarding" component={guard(AdminOnboarding, undefined, true)} />

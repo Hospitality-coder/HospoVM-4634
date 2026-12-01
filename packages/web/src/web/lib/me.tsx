@@ -21,3 +21,7 @@ export function useCan() {
   const me = useMe();
   return (mod: ModuleKey, level: Level = "view") => atLeast(me.perms[mod], level);
 }
+
+export function canOpenUsersAccess(me: Me) {
+  return me.role === "admin" || (me.role === "manager" && me.perms.onboarding === "edit");
+}

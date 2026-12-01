@@ -3,7 +3,7 @@ import { journeyPosition, matchingJourneyStages } from "../../../shared/journey-
 import { useEffect, useMemo, useState } from "react";
 import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing, Phone } from "lucide-react";
 import { useUsers, useUser, useCreateUser, useUpdateUser, useSetPermissions, useResetPassword, useSetActive, useSettings } from "@/queries/admin";
-import { useJourneyOptions } from "@/queries/onboarding";
+import { useChangeStaffStage, useJourneyOptions, useStageEditorOptions, useStageEditorStaff } from "@/queries/onboarding";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
 import { toast } from "@/lib/toast";
@@ -67,7 +67,84 @@ function RequireChangeBox({ checked, onChange }: { checked: boolean; onChange: (
   );
 }
 
-export default function AdminUsers() {
+export default function UsersAccessPage() {
+  return useMe().role === "admin" ? <AdminUsers /> : <ManagerUsers />;
+}
+
+function ManagerUsers() {
+  const q = useStageEditorStaff();
+  const [search, setSearch] = useState("");
+  const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
+  const list = (q.data ?? []).filter((u) => `${u.name} ${u.position}`.toLowerCase().includes(search.trim().toLowerCase()));
+  return (
+    <div>
+      <PageHeader eyebrow="People" title="Users & Access" subtitle="Change the journey stage for staff at your venues." />
+      <div className="relative mb-4 w-full md:max-w-64">
+        <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-mute" />
+        <Input aria-label="Search staff" placeholder="Search staff" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+      </div>
+      {q.isLoading && <Loading label="Loading staff…" />}
+      {q.error && <ErrorNote error={q.error} />}
+      {q.data && list.length === 0 && <Card><Empty title={search.trim() ? "No staff match" : "No active staff in your venues"} /></Card>}
+      {list.length > 0 && (
+        <Card className="divide-y divide-line/70">
+          {list.map((u) => (
+            <div key={u.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5 md:flex-nowrap">
+              <Avatar name={u.name} color={u.avatarColor} size={38} />
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-semibold">{u.name}</div>
+                <div className="text-[12px] text-mute">{u.position}</div>
+              </div>
+              {u.journeyName && <Pill tone="mute">Stage {u.stageOrder} · {u.journeyName}</Pill>}
+              <Button size="sm" variant="ghost" icon={<UserCog className="size-3.5" />} onClick={() => setEdit(u)}>Edit</Button>
+            </div>
+          ))}
+        </Card>
+      )}
+      {edit && (
+        <Modal open eyebrow="Edit account" title={edit.name} onClose={() => setEdit(null)} footer={<Button variant="secondary" onClick={() => setEdit(null)}>Close</Button>}>
+          <JourneyStageEditor userId={edit.id} />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function JourneyStageEditor({ userId, pathChanged = false }: { userId: string; pathChanged?: boolean }) {
+  const q = useStageEditorOptions(userId);
+  const change = useChangeStaffStage();
+  const [draft, setDraft] = useState<{ id: number; currentId: number | null } | null>(null);
+  if (q.isLoading) return <Loading label="Loading journey stages…" />;
+  if (q.error) return <ErrorNote error={q.error} />;
+  if (!q.data) return null;
+  const { current, stages } = q.data;
+  const currentId = current?.id ?? null;
+  const selected = draft?.currentId === currentId ? stages.find((s) => s.id === draft.id) : undefined;
+  const changing = !!selected && selected.id !== currentId;
+  return (
+    <div className="space-y-2">
+      <p className="text-[13px] text-mute">Current: {current ? `Stage ${current.stageOrder || "—"} · ${current.name}${current.status === "approved" ? " (approved)" : ""}` : "Not assigned"}</p>
+      {stages.length ? (
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-end">
+          <Field label="Journey stage" className="w-full min-w-0 flex-1">
+            <Select aria-label="Journey stage" value={selected?.id ?? currentId ?? ""} disabled={change.isPending || pathChanged} onChange={(e) => setDraft({ id: Number(e.target.value), currentId })}>
+              {!stages.some((s) => s.id === currentId) && <option value={currentId ?? ""} disabled>{current ? "Current stage is no longer in this path" : "Choose a stage"}</option>}
+              {stages.map((s) => <option key={s.id} value={s.id}>Stage {s.stageOrder} · {s.name}{s.approved ? " (approved)" : ""}</option>)}
+            </Select>
+          </Field>
+          <Button variant="secondary" disabled={!changing || pathChanged} loading={change.isPending} onClick={() => {
+            if (!selected) return;
+            change.mutate({ userId, journeyId: selected.id, expectedJourneyId: currentId }, { onSuccess: () => setDraft(null), onError: () => { void q.refetch(); } });
+          }}>Save journey stage</Button>
+        </div>
+      ) : <p className="text-[13px] text-mute">No active stages with steps match this staff member’s primary venue and position.</p>}
+      {pathChanged ? <p className="text-[11.5px] text-mute">Save the account changes first to choose a stage in the updated path.</p> : stages.length > 0 && <p className="text-[11.5px] text-mute">Choose any stage in this path. Progress and approvals are kept. Skipped stages are not marked complete.</p>}
+      {changing && selected?.stageOrder === 1 && !selected.approved && !pathChanged && <output className="block rounded-[10px] border border-line bg-paper-2 px-3 py-2 text-[12px] text-ink">Moving to this Stage 1 restricts app access until it’s approved.</output>}
+    </div>
+  );
+}
+
+function AdminUsers() {
   const q = useUsers();
   const { venues } = useVenue();
   const [search, setSearch] = useState("");
@@ -310,7 +387,12 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
             </div>
           </Field>
         )}
-        {u && (u.role !== "admin" || u.onboarding) ? (
+        {u?.active && u.role === "staff" ? (
+          <div className="space-y-2 border-t border-line pt-4 sm:col-span-2">
+            <JourneyStageEditor userId={u.id} pathChanged={f.role !== u.role || journeyPosition(f.role, f.position) !== journeyPosition(u.role, u.position) || (f.venueIds[0] ?? null) !== (u.venueIds[0] ?? null)} />
+            <Link href="/onboarding/review" className="text-[12px] font-semibold text-cinnabar underline" onClick={onClose}>Open Journey Tracker</Link>
+          </div>
+        ) : u && (u.role !== "admin" || u.onboarding) ? (
           <Field label="Current journey" className="sm:col-span-2">
             <p className="text-[13px]">{u.onboarding ? `Stage ${u.onboarding.stageOrder} · ${u.onboarding.journeyName}` : "Not assigned"}. <Link href="/onboarding/review" className="font-semibold text-cinnabar underline" onClick={onClose}>Open Journey Tracker</Link> to manage journeys.</p>
           </Field>
